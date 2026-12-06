@@ -226,6 +226,7 @@ class GuildPlayer:
         self._generation = 0
         self._skip_loop = False
         self._idle_task: Optional[asyncio.Task] = None
+        self._playing_on: Optional[discord.VoiceClient] = None  # voice client of the current track
 
     # ---------------------------------------------------------- state
     @property
@@ -249,10 +250,13 @@ class GuildPlayer:
     async def play_next(self) -> None:
         async with self.lock:
             voice = self.voice
-            if self.current and not self.is_active:
-                # Playback died without its `after` callback (e.g. a network drop):
-                # drop the stale track so the queue can move on.
+            if self.current and not self.is_active and voice is not self._playing_on:
+                # The voice client was replaced (network drop), so the old track's
+                # `after` callback never comes: drop it so the queue can move on.
+                # A track that just ended normally keeps the same client and is
+                # left to `_on_track_end`.
                 self._generation += 1
+                self._skip_loop = False
                 self.history.append(self.current)
                 self.current, self.source = None, None
             if not voice or not voice.is_connected() or self.current or self.is_active:
@@ -295,6 +299,7 @@ class GuildPlayer:
         if voice.is_playing() or voice.is_paused():
             voice.stop()
         self.current, self.source = track, source
+        self._playing_on = voice
         voice.play(source, after=lambda error: self._after(generation, error))
         await self.hooks.on_track_start(self, seek > 0)
         return True

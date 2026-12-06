@@ -164,7 +164,8 @@ def progress_bar(position: float, duration: Optional[int], width: int = 16) -> s
 
 
 def _short(text: str, limit: int) -> str:
-    text = discord.utils.escape_markdown(text)
+    # Brackets would break the [title](url) links these strings are put in.
+    text = discord.utils.escape_markdown(text).replace("[", "(").replace("]", ")")
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
 

@@ -112,13 +112,18 @@ class ConfirmView(TimeoutLayout):
 
     async def confirm(self, interaction: discord.Interaction) -> None:
         self.stop()
+        # Acknowledge first: the action may take longer than Discord's 3 seconds.
+        await interaction.response.defer()
         try:
             result = await self.on_confirm()
         except Exception:
-            await interaction.response.edit_message(
-                view=card("❌ Aksi gagal dijalankan.\n-# 💡 Coba lagi sebentar lagi.", ERROR))
+            try:
+                await interaction.edit_original_response(
+                    view=card("❌ Aksi gagal dijalankan.\n-# 💡 Coba lagi sebentar lagi.", ERROR))
+            except discord.HTTPException:
+                pass  # keep the original error below
             raise
-        await interaction.response.edit_message(view=card(result, SUCCESS))
+        await interaction.edit_original_response(view=card(result, SUCCESS))
 
     async def cancel(self, interaction: discord.Interaction) -> None:
         self.stop()
