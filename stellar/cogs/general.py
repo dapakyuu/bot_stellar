@@ -36,7 +36,7 @@ class General(commands.Cog):
         embed.add_field(name="🎤 Lirik & Karaoke", inline=False, value=(
             "`lyrics [judul]` lirik + romaji, pilih hasil, cari manual\n"
             "`karaoke` lirik berjalan sesuai lagu, atur offset ±0.5s\n"
-            "Sumber: syncedlyrics (Musixmatch, NetEase, Megalobiz, Genius), LRCLIB, MusicBrainz, SimpMusic"))
+            "Sumber: LRCLIB, syncedlyrics, Better Lyrics, YouTube Music, Genius, YouTube CC, MusicBrainz, SimpMusic"))
         embed.set_footer(text="Tip: tombol 🎤 di media player membuka karaoke untuk lagu yang sedang diputar.")
         await ctx.send(embed=embed)
 

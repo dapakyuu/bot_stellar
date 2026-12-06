@@ -7,8 +7,11 @@ from dataclasses import dataclass
 from pykakasi import kakasi
 
 # Sources shown first in the result dropdown (the user's priority).
-UNVERIFIED_SOURCES = ("Musixmatch", "NetEase", "Megalobiz", "Genius")  # via syncedlyrics
-PRIMARY_SOURCES = ("LRCLIB",) + UNVERIFIED_SOURCES
+# Sources that return lyrics without their own song metadata: the name shown is
+# our search query, so only the lyric length can be checked against the song.
+UNVERIFIED_SOURCES = ("Musixmatch", "NetEase", "Megalobiz", "Better Lyrics", "Kugou")
+# Given a small priority bonus when scores tie (syncedlyrics and LRCLIB).
+PRIMARY_SOURCES = ("LRCLIB", "Musixmatch", "NetEase", "Megalobiz")
 
 
 class LyricsError(Exception):
@@ -37,7 +40,9 @@ class LyricResult:
 
     def key(self) -> str:
         """Same song from the same source; album releases with identical lyrics collapse."""
-        text = re.sub(r"\W+", "", f"{self.track_name}|{self.artist_name}".casefold())
+        # album_name is part of the key for subtitles: "CC ja" and "CC en" are different lyrics.
+        album = self.album_name if self.source == "YouTube CC" else ""
+        text = re.sub(r"\W+", "", f"{self.track_name}|{self.artist_name}|{album}".casefold())
         kind = "s" if self.has_synced else "i" if self.instrumental else "p"
         return f"{self.source}|{text}|{round(self.duration / 3)}|{kind}"
 

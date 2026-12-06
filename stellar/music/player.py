@@ -82,6 +82,7 @@ class Track:
     requester_id: int = 0
     song: str = ""      # YouTube Music metadata, used by lyric Smart Search
     artist: str = ""
+    captions: Optional[dict] = None   # uploader subtitles {lang: json3 url}, for lyrics
     stream_url: str = ""
     stream_expires: float = 0.0
 
@@ -157,6 +158,11 @@ async def resolve_stream(track: Track) -> str:
     track.video_id = data.get("id") if _YT_ID.match(str(data.get("id") or "")) else track.video_id
     track.song = data.get("track") or track.song
     track.artist = data.get("artist") or data.get("creator") or track.artist
+    captions = {lang: fmt["url"] for lang, fmts in (data.get("subtitles") or {}).items()
+                if lang != "live_chat" for fmt in fmts if fmt.get("ext") == "json3" and fmt.get("url")}
+    original = (data.get("language") or "").split("-")[0]
+    # The video's own language first: other subtitle tracks are usually translations.
+    track.captions = dict(sorted(captions.items(), key=lambda kv: kv[0].split("-")[0] != original))
     track.stream_url = data["url"]
     track.stream_expires = time.time() + STREAM_TTL
     return track.stream_url

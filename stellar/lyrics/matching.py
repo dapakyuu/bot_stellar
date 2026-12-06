@@ -16,10 +16,10 @@ from typing import Optional
 from .models import UNVERIFIED_SOURCES, LyricResult, lrc_length
 
 # Removed only inside brackets or after a separator, never from the song name itself.
-_NOISE = re.compile(r"official|music\s*video|m/?v|pv|audio|lyrics?|visuali[sz]er|"
-                    r"(?:hd|hq|4k)|歌ってみた|中文字幕|歌詞|topic|vevo|romaji|color\s*coded", re.I)
+_NOISE = re.compile(r"official|music\s*video|\bm/?v\b|\bpv\b|\baudio\b|lyrics?|visuali[sz]er|"
+                    r"\b(?:hd|hq|4k)\b|歌ってみた|中文字幕|歌詞|\btopic\b|vevo|romaji|color\s*coded", re.I)
 _BRACKETS = re.compile(r"【[^】]*】|\[[^\]]*\]|\([^)]*\)|（[^）]*）|〔[^〕]*〕")
-_FEAT = re.compile(r"(?:\s|^)[(\[]?\s*(?:feat\.?|ft\.|featuring)(?=\s)[^)\]|/]*[)\]]?", re.I)
+_FEAT = re.compile(r"(?:\s|^)[(\[]?\s*\b(?:feat\.?|ft\.|featuring)(?=\s)[^)\]|/]*[)\]]?", re.I)
 _QUOTED = re.compile(r"[「『]([^」』]+)[」』]")
 _SEPARATORS = re.compile(r"\s+[-–—~|/]\s+|\s*[｜|／]\s*")
 _CHANNEL_NOISE = re.compile(r"\s*(-\s*topic|vevo|official(\s*channel)?|channel|ch\.?|music|records?|"
@@ -127,9 +127,9 @@ def _similar(a: str, b: str) -> float:
 
 def score(result: LyricResult, queries: list[Query], duration: Optional[float]) -> float:
     """0-100 confidence that a result is the playing song."""
+    if result.source == "YouTube CC":
+        return 75.0  # subtitles of the playing video itself
     if result.source in UNVERIFIED_SOURCES:
-        # syncedlyrics returns no metadata (the name shown is our own query),
-        # so only the lyric length can be checked.
         value = 55.0
         length = lrc_length(result.synced)
         if duration and length:
@@ -149,18 +149,21 @@ def score(result: LyricResult, queries: list[Query], duration: Optional[float]) 
         value += 5
     if result.instrumental:
         value -= 10
+    # Karaoke/instrumental/remix editions are a different track unless asked for.
+    asked = " ".join(q.text for q in queries).casefold()
+    for word in ("instrumental", "inst", "off vocal", "karaoke", "remix", "acoustic", "live"):
+        pattern = rf"\b{re.escape(word)}\b"
+        if re.search(pattern, result.track_name, re.I) and not re.search(pattern, asked):
+            value -= 25
+            break
     return max(0.0, min(100.0, value))
 
 
 def rank(results: list[LyricResult], queries: list[Query], duration: Optional[float]) -> list[LyricResult]:
-    """Primary sources (syncedlyrics providers, LRCLIB) first, then by score.
-
-    A primary result that clearly belongs to another song (score < 35) loses its priority.
-    """
+    """Most similar to the song first; ties prefer synced, then syncedlyrics/LRCLIB."""
     for item in results:
         item.score = score(item, queries, duration)
-    return sorted(results, key=lambda r: (not (r.primary and r.score >= 35), -round(r.score),
-                                          not r.has_synced))
+    return sorted(results, key=lambda r: (-round(r.score), not r.has_synced, not r.primary))
 
 
 def best_index(results: list[LyricResult], duration: Optional[float] = None) -> int:

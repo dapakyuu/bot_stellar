@@ -8,3 +8,5 @@ pykakasi>=2.3,<3
 python-dotenv>=1.0,<2
 Pillow>=10.1
 syncedlyrics>=1.0.1
+ytmusicapi>=1.8
+lyricsgenius>=3.0

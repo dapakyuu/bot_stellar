@@ -25,8 +25,9 @@ _cache: list = []
 def _providers():
     """Created once: each instance adds a log handler and Musixmatch caches its token."""
     if not _cache:
-        from syncedlyrics.providers import Genius, Megalobiz, Musixmatch, NetEase
-        _cache.extend([Musixmatch(), NetEase(), Megalobiz(), Genius()])
+        # Genius is left out: it is queried through LyricsGenius (sources/genius.py).
+        from syncedlyrics.providers import Megalobiz, Musixmatch, NetEase
+        _cache.extend([Musixmatch(), NetEase(), Megalobiz()])
     return _cache
 
 
