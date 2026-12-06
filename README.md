@@ -1,0 +1,75 @@
+# Stellar
+
+Bot Discord musik dan karaoke. Memutar lagu dan playlist YouTube, punya media player dengan tombol, serta panel lirik + romaji Jepang yang mengikuti lagu (karaoke). Setiap perintah tersedia sebagai slash command `/perintah` dan perintah chat `st.perintah`.
+
+## Fitur
+
+- **Musik YouTube**: judul, URL video, URL playlist (dimuat dalam hitungan detik), pencarian 10 hasil, autoplay lagu terkait dari YouTube Mix.
+- **Media player**: kartu gambar dengan cover, warna aksen dari cover, progress bar yang diperbarui berkala, dan tombol ⏮ ⏯ ⏭ ⏹ 🔀 🔁 🔉 🔊 ♾ 🎤 📜 ➕ serta pilihan filter audio. Tombol tetap berfungsi setelah bot restart.
+- **Kontrol lengkap**: seek, maju/mundur, replay, previous, loop lagu/antrean, volume 0–150%, filter (bass boost, nightcore, vaporwave, 8D, karaoke/kurangi vokal), atur antrean (remove, move, shuffle, clear, skipto).
+- **Lirik & karaoke** (sama dengan extension Stellar): Smart Search LRCLIB → MusicBrainz → SimpMusic, cari manual, cari via Video ID SimpMusic, pilih hasil (tanda SYNC), karaoke ON/OFF, offset ±0.5 detik, romaji di bawah baris Jepang, lirik plain dan instrumental, otomatis mencari ulang saat lagu berganti.
+- Keluar otomatis saat tidak ada aktivitas atau voice channel kosong.
+
+## Perintah
+
+| Perintah | Fungsi |
+|---|---|
+| `play <judul/URL/playlist>` | Putar atau tambah ke antrean |
+| `playnext <…>` | Sisipkan setelah lagu saat ini |
+| `search <kata>` | Pilih dari 10 hasil YouTube |
+| `join` · `leave` | Masuk / keluar voice channel |
+| `pause` · `resume` · `skip` · `skipto <no>` · `previous` · `replay` · `stop` | Kontrol pemutaran |
+| `seek <1:30>` · `forward [detik]` · `rewind [detik]` | Pindah posisi lagu |
+| `volume <0-150>` · `loop [off/track/queue]` · `autoplay` · `filter <nama>` | Pengaturan pemutaran |
+| `queue` · `remove <no>` · `move <dari> <ke>` · `shuffle` · `clear` | Kelola antrean |
+| `nowplaying` | Pindahkan media player ke bawah chat |
+| `lyrics [judul]` | Panel lirik + romaji (lagu saat ini atau cari judul) |
+| `karaoke` | Panel karaoke yang berjalan mengikuti lagu |
+| `help` | Daftar perintah |
+
+## Persiapan Discord
+
+1. Di [Discord Developer Portal](https://discord.com/developers/applications), buat **Application** → **Bot**, salin tokennya.
+2. Di **Bot > Privileged Gateway Intents**, aktifkan **Message Content Intent** (wajib untuk perintah `st.`).
+3. Di **OAuth2 > URL Generator**, pilih scope `bot` dan `applications.commands`, izin `View Channels`, `Send Messages`, `Embed Links`, `Attach Files`, `Connect`, `Speak`, `Use Application Commands`.
+
+## Jalan secara lokal
+
+Butuh Python 3.11+ dan [FFmpeg](https://ffmpeg.org/download.html) di PATH.
+
+```bash
+cp .env.example .env      # isi DISCORD_TOKEN
+python -m venv .venv
+pip install -r requirements.txt
+python bot.py
+```
+
+Isi `DISCORD_GUILD_ID` dengan ID server uji supaya slash command langsung muncul.
+
+## Deploy ke VPS (Docker Compose)
+
+```bash
+git clone https://github.com/dapakyuu/bot_stellar.git && cd bot_stellar
+cp .env.example .env && nano .env
+mkdir -p cookies
+docker compose up -d --build
+docker compose logs -f stellar
+```
+
+Update: `git pull && docker compose up -d --build`.
+
+## YouTube di VPS: cookies dan alternatifnya
+
+IP datacenter (termasuk Hostinger) sering mendapat pesan *"Sign in to confirm you're not a bot"*. Urutan solusi yang disarankan:
+
+1. **PO Token provider (sudah aktif, tanpa cookies).** `docker-compose.yml` menjalankan container `bgutil-ytdlp-pot-provider`, dan plugin yt-dlp-nya terpasang di image. yt-dlp memakai token ini otomatis. Ini menyelesaikan sebagian besar blokir tanpa akun.
+2. **Cookies (bila masih diblokir).** Pakai akun Google **cadangan**, bukan akun utama, karena akun bisa kena pembatasan. Di browser jendela private, login ke YouTube, ekspor `cookies.txt` (format Netscape) dengan extension seperti *Get cookies.txt LOCALLY*, lalu tutup jendela tanpa logout. Unggah ke `cookies/cookies.txt` di VPS dan isi `.env`:
+   ```env
+   YTDL_COOKIES=/app/cookies/cookies.txt
+   ```
+   Cookies bisa kedaluwarsa dan perlu diekspor ulang sesekali.
+3. **Proxy residensial / Cloudflare WARP.** Mengalihkan koneksi keluar ke IP non-datacenter. Efektif, tetapi butuh layanan tambahan.
+
+## Variabel lingkungan
+
+Lihat [.env.example](.env.example). Yang wajib hanya `DISCORD_TOKEN`.

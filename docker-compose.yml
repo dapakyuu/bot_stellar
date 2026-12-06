@@ -1,0 +1,21 @@
+services:
+  stellar:
+    build: .
+    container_name: stellar-discord-bot
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POT_PROVIDER_URL: http://bgutil-provider:4416
+    volumes:
+      # Optional: put cookies.txt here and set YTDL_COOKIES=/app/cookies/cookies.txt
+      - ./cookies:/app/cookies
+    depends_on:
+      - bgutil-provider
+
+  # Generates YouTube PO tokens so yt-dlp is less likely to be blocked on a VPS
+  # IP, usually without needing cookies.
+  bgutil-provider:
+    image: brainicism/bgutil-ytdlp-pot-provider
+    container_name: stellar-pot-provider
+    restart: unless-stopped
+    init: true

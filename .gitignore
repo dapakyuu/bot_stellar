@@ -1,0 +1,11 @@
+.env
+__pycache__/
+*.py[cod]
+.venv*/
+data/
+cookies/
+.qodo/
+.env.*
+!.env.example
+.claude/
+gemini_metadata.py
