@@ -1,4 +1,6 @@
 discord.py[voice]>=2.5,<3
+# davey 0.2.x breaks voice (connected, speaking, but silent) with discord.py 2.7.1.
+davey==0.1.6
 # The default extra includes yt-dlp-ejs, required for modern YouTube challenges.
 yt-dlp[default]>=2025.1.15
 # PO token provider plugin; active when POT_PROVIDER_URL is set (see docker-compose.yml).
