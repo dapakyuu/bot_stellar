@@ -15,7 +15,7 @@ import aiohttp
 
 from .matching import Query, clean_search_title, guess_queries, rank
 from .models import LyricResult, LyricsError, merge_unique
-from .sources import betterlyrics, captions, genius, lrclib, simpmusic, synced, ytmusic
+from .sources import betterlyrics, captions, genius, lrclib, synced, ytmusic
 from .sources.musicbrainz import MusicBrainz
 
 log = logging.getLogger("stellar.lyrics")
@@ -35,7 +35,6 @@ SOURCES = {
     "genius": "Genius",
     "captions": "YouTube CC (subtitle video)",
     "musicbrainz": "MusicBrainz + LRCLIB",
-    "simpmusic": "SimpMusic",
 }
 
 
@@ -92,9 +91,6 @@ class LyricsClient:
         self.session = session
         self.musicbrainz = MusicBrainz(session)
 
-    async def simpmusic_video(self, video_id: str) -> Optional[LyricResult]:
-        return await simpmusic.first_by_video(self.session, video_id)
-
     # ------------------------------------------------------------ per source
     def _jobs(self, source: str, queries: list[Query], duration: Optional[float],
               video_id: Optional[str] = None, track_captions: Optional[dict] = None,
@@ -109,7 +105,12 @@ class LyricsClient:
                 jobs.append(_safe("LRCLIB search", lrclib.search(s, q.text)))
             return jobs
         if source == "synced":
-            return [_safe("syncedlyrics", synced.search(best.title, best.artist, duration))]
+            jobs = [_safe("syncedlyrics", synced.search(best.title, best.artist, duration))]
+            if best.artist:
+                # The artist is often guessed from the channel name; providers then miss
+                # a song they find by title alone.
+                jobs.append(_safe("syncedlyrics title", synced.search(best.title, "", duration)))
+            return jobs
         if source == "betterlyrics":
             return [_safe("Better Lyrics", betterlyrics.ttml(s, best.title, best.artist, "", duration)),
                     _safe("Kugou", betterlyrics.kugou(s, best.title, best.artist, "", duration))]
@@ -125,11 +126,6 @@ class LyricsClient:
                                                             track_captions))]
         if source == "musicbrainz":
             return [self._musicbrainz(queries, duration)]
-        if source == "simpmusic":
-            jobs = [_safe("SimpMusic search", simpmusic.search(s, best.text))]
-            if video_id:
-                jobs.append(_safe("SimpMusic video", simpmusic.by_video(s, video_id)))
-            return jobs
         raise ValueError(f"unknown lyric source {source!r}")
 
     async def _musicbrainz(self, queries: list[Query], duration: Optional[float]) -> list[LyricResult]:

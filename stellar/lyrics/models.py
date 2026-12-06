@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from pykakasi import kakasi
+import cutlet
 
 # Sources shown first in the result dropdown (the user's priority).
 # Sources that return lyrics without their own song metadata: the name shown is
@@ -74,16 +74,19 @@ def num(value) -> float:
 
 # ---------------------------------------------------------------- romaji
 
-_kakasi = kakasi()
+# MeCab + UniDic reads words in context (君 -> kimi, particles は/へ/を -> wa/e/o).
+_cutlet = cutlet.Cutlet()
+_cutlet.use_foreign_spelling = False
+_cutlet.add_exception("私", "watashi")  # UniDic prefers the formal "watakushi"
+_cutlet.add_exception("を", "o")
 _JAPANESE = re.compile(r"[぀-ヿ㐀-鿿ｦ-ﾟ]")
 
 
 def romanize(text: str) -> str:
-    """Hepburn romaji (spaced, like kuroshiro's spaced mode) for Japanese lines only."""
+    """Hepburn romaji for Japanese lines only."""
     if not text or not _JAPANESE.search(text):
         return ""
-    parts = [item["hepburn"].strip() for item in _kakasi.convert(text)]
-    return re.sub(r"\s+", " ", " ".join(p for p in parts if p)).strip()
+    return re.sub(r"\s+", " ", _cutlet.romaji(text)).strip()
 
 
 # ---------------------------------------------------------------- LRC

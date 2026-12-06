@@ -174,4 +174,7 @@ def best_index(results: list[LyricResult], duration: Optional[float] = None) -> 
     for i, item in enumerate(results):
         if item.has_synced and duration and item.duration and abs(item.duration - duration) <= 4:
             return i
+    for i, item in enumerate(results):  # any synced lyric beats a plain one
+        if item.has_synced:
+            return i
     return 0

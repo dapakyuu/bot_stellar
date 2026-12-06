@@ -1,1 +1,1 @@
-"""Lyric sources: LRCLIB, syncedlyrics providers, MusicBrainz, SimpMusic."""
+"""Lyric sources: LRCLIB, syncedlyrics providers, MusicBrainz."""

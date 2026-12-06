@@ -1,7 +1,6 @@
 """Lyrics & karaoke panel: the Discord version of the extension's side panel.
 
-Features mirrored from the extension: Smart Search, manual search, SimpMusic
-lookup by YouTube video ID, a result picker (with SYNC marks), synced
+Features mirrored from the extension: Smart Search, manual search, a result picker (with SYNC marks), synced
 karaoke that follows playback, a karaoke on/off toggle, timing offset in
 0.5 s steps, romaji under Japanese lines, plain and instrumental results,
 and an automatic new search when the song changes.
@@ -27,7 +26,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("stellar.lyrics.ui")
 
 OFFSET_STEP = 0.5
-PAGE_CHARS = 3600
+PAGE_CHARS = 2200
 EDIT_INTERVAL = 0.9
 
 
@@ -55,7 +54,6 @@ class LyricsPanel:
         self.page = 0
         self.offset = 0.0
         self.karaoke = karaoke
-        self._want_karaoke = karaoke  # mode chosen when the panel was opened
         self.follow = True          # re-search automatically when the song changes
         self.source = "all"         # source picker; "all" = every source
         self.last_query: Optional[str] = None  # last manual search text
@@ -78,14 +76,30 @@ class LyricsPanel:
 
     # ---------------------------------------------------------- lifecycle
     async def start(self, query: Optional[str] = None) -> None:
-        self.message = await self.channel.send(embed=self.embed(), view=self.new_view())
+        self.message = await self.channel.send(view=self.new_view())
         if query:
-            self.follow = False
             await self.manual_search(query)
         else:
             await self.smart_search_current()
         await self.render(force=True)
         self._task = asyncio.create_task(self._loop())
+
+    async def repost(self) -> None:
+        """Move the panel to the bottom of the chat, right under a new player."""
+        if self.closed or not self.message:
+            return
+        async with self._render_lock:
+            old = self.message
+            try:
+                self.message = await self.channel.send(view=self.new_view())
+                self._last_edit = time.monotonic()
+            except discord.HTTPException as exc:
+                log.info("Lyrics panel repost failed: %s", exc)
+                return
+            try:
+                await old.delete()
+            except discord.HTTPException:
+                pass
 
     async def close(self, delete: bool = False) -> None:
         self.closed = True
@@ -98,7 +112,11 @@ class LyricsPanel:
                 if delete:
                     await self.message.delete()
                 else:
-                    await self.message.edit(view=None)
+                    ended = discord.ui.LayoutView(timeout=None)
+                    ended.add_item(discord.ui.Container(
+                        discord.ui.TextDisplay("### 🎤 Panel lirik ditutup\n-# Buka lagi dengan `/lyrics` atau `/karaoke`."),
+                        accent_colour=0x2B2D31))
+                    await self.message.edit(view=ended)
             except discord.HTTPException:
                 pass
 
@@ -109,6 +127,7 @@ class LyricsPanel:
                 current = self.player.current
                 key = current.url if current else None
                 if self.follow and key and key != self.track_key:
+                    self.offset = 0.0  # each song needs its own timing
                     await self.smart_search_current()
                     await self.render(force=True)
                     continue
@@ -132,7 +151,9 @@ class LyricsPanel:
             return
         self.track_key = track.url
         self.source, self.last_query = "all", None
-        self.status = f"🔎 Smart Search (semua sumber): {track.title}"
+        # Clear the old song's lyrics so the panel shows the search is running.
+        self.status = f"### 🔎 Mencari lirik…\n{_esc(track.title)}\n-# Smart Search di semua sumber"
+        self._set_results([])
         await self.render(force=True)
         try:
             results = await self.client.smart_search(track.title, track.uploader, track.duration,
@@ -141,7 +162,6 @@ class LyricsPanel:
         except LyricsError as exc:
             results, self.status = [], f"Pencarian gagal: {exc}"
         self._set_results(results, best_index(results, track.duration))
-        self.karaoke = self._want_karaoke
         if not results:
             self.status = f"Lirik tidak ditemukan untuk \"{track.title}\"."
 
@@ -161,25 +181,11 @@ class LyricsPanel:
         if not results:
             self.status = f"Lirik tidak ditemukan di {SOURCES[self.source]} untuk \"{query}\"."
 
-    async def simpmusic_current(self) -> None:
-        track = self.player.current
-        if not track or not track.video_id:
-            self.status = "Video ID YouTube tidak ditemukan."
-            return
-        self.status = f"🔎 Mencari melalui SimpMusic: {track.video_id}"
-        await self.render(force=True)
-        try:
-            item = await self.client.simpmusic_video(track.video_id)
-        except LyricsError as exc:
-            item, self.status = None, f"SimpMusic gagal: {exc}"
-        if item:
-            if not item.track_name:
-                item.track_name = track.title
-            self._set_results([item])
-        elif not self.status.startswith("SimpMusic gagal"):
-            self.status = "SimpMusic tidak menemukan lirik."
-
     def _set_results(self, results: list[LyricResult], index: int = 0) -> None:
+        # Synced lyrics first; sort is stable, so ranking within each group is kept.
+        chosen = results[index] if 0 <= index < len(results) else None
+        results = sorted(results, key=lambda r: not r.has_synced)
+        index = results.index(chosen) if chosen in results else 0
         self.results = results
         self.select(index if results else -1)
 
@@ -238,28 +244,16 @@ class LyricsPanel:
         return active
 
     # ---------------------------------------------------------- rendering
-    def embed(self) -> discord.Embed:
+    def body(self) -> str:
         item = self.result
-        color = self.player.accent
         if not item:
-            return discord.Embed(title="🎤 Lirik Stellar", description=self.status, color=color)
-        embed = discord.Embed(title=f"🎤 {item.track_name} — {item.artist_name or '?'}"[:256], color=color)
+            return self.status
         if item.instrumental:
-            embed.description = "## 🎼 Instrumental\nLagu ini tidak memiliki lirik."
-        elif self.live:
-            embed.description = self._karaoke_text()
-        else:
-            self.page = min(self.page, len(self.pages) - 1)
-            embed.description = self.pages[self.page] if self.pages else "Hasil ini tidak memiliki lirik."
-        kind = "SYNC" if self.has_synced else "Instrumental" if item.instrumental else "Plain"
-        parts = [item.source, kind, f"Offset {format_offset(self.offset)}",
-                 f"Hasil {self.index + 1}/{len(self.results)}"]
-        if not self.live and len(self.pages) > 1:
-            parts.append(f"Hal. {self.page + 1}/{len(self.pages)}")
-        if item.album_name:
-            parts.append(item.album_name)
-        embed.set_footer(text=" · ".join(parts)[:2048])
-        return embed
+            return "## 🎼 Instrumental\nLagu ini tidak memiliki lirik."
+        if self.live:
+            return self._karaoke_text()
+        self.page = min(self.page, len(self.pages) - 1)
+        return self.pages[self.page] if self.pages else "Hasil ini tidak memiliki lirik."
 
     def _karaoke_text(self) -> str:
         active = self.active_index()
@@ -270,16 +264,21 @@ class LyricsPanel:
             out.append(f"-# {_esc(self.lines[j].text)}")
         if active >= 0:
             line = self.lines[active]
-            out.append(f"## {_esc(line.text)}")
+            # The sung line: quote bar + heading so it stands out.
+            out.append(f"> ## {_esc(line.text)}")
             if line.romaji:
-                out.append(f"**{escape_markdown(line.romaji)}**")
+                out.append(f"> **{escape_markdown(line.romaji)}**")
         else:
-            out.append("## ♪ …")
+            out.append("> ## ♪ …")
         for j in range(active + 1, min(active + 5, len(self.lines))):
-            out.append(_esc(self.lines[j].text))
-            if j == active + 1 and self.lines[j].romaji:
-                out.append(f"-# {escape_markdown(self.lines[j].romaji)}")
-        return "\n".join(out)[:4096]
+            if j == active + 1:
+                # Next line: bold, with its romaji, so singers can get ready.
+                out.append(f"**{_esc(self.lines[j].text)}**")
+                if self.lines[j].romaji:
+                    out.append(f"*{escape_markdown(self.lines[j].romaji)}*")
+            else:
+                out.append(_esc(self.lines[j].text))
+        return "\n".join(out)[:2400]
 
     async def render(self, force: bool = False) -> None:
         if not self.message or self.closed:
@@ -288,7 +287,7 @@ class LyricsPanel:
             if self.live:
                 self._last_active = self.active_index()
             try:
-                await self.message.edit(embed=self.embed(), view=self.new_view())
+                await self.message.edit(view=self.new_view())
                 self._last_edit = time.monotonic()
             except discord.NotFound:
                 await self.bot.drop_lyrics_panel(self)
@@ -296,82 +295,112 @@ class LyricsPanel:
                 log.info("Lyrics panel edit failed: %s", exc)
 
 
-class LyricsView(discord.ui.View):
+class LyricsView(discord.ui.LayoutView):
+    """The lyrics card: header, lyrics and every control inside one container."""
+
     def __init__(self, panel: LyricsPanel) -> None:
         super().__init__(timeout=None)
         self.panel = panel
-        self.add_item(SourceSelect(panel))
+        Style = discord.ButtonStyle
+        item = panel.result
+        container = discord.ui.Container(accent_colour=panel.player.accent)
+
+        if item:
+            kind = "SYNC" if panel.has_synced else "Instrumental" if item.instrumental else "Plain"
+            meta = [item.artist_name or "?", item.source, kind]
+            if item.album_name:
+                meta.append(item.album_name)
+            container.add_item(discord.ui.TextDisplay(
+                f"### 🎤 {_esc(item.track_name or 'Tanpa judul')[:120]}\n-# " + " · ".join(_esc(m) for m in meta)[:200]))
+        else:
+            container.add_item(discord.ui.TextDisplay("### 🎤 Lirik Stellar"))
+        container.add_item(discord.ui.Separator())
+        container.add_item(discord.ui.TextDisplay(panel.body()))
+        container.add_item(discord.ui.Separator())
+
+        container.add_item(discord.ui.ActionRow(SourceSelect(panel)))
         if panel.results:
-            self.add_item(ResultSelect(panel))
-        self.karaoke_toggle.disabled = not panel.has_synced
-        self.karaoke_toggle.label = "Karaoke: ON" if panel.karaoke else "Karaoke: OFF"
-        self.karaoke_toggle.style = (discord.ButtonStyle.success if panel.karaoke and panel.has_synced
-                                     else discord.ButtonStyle.secondary)
-        self.minus.disabled = self.plus.disabled = not panel.has_synced
-        self.offset_label.label = format_offset(panel.offset)
+            container.add_item(discord.ui.ActionRow(ResultSelect(panel)))
+
+        synced = panel.has_synced
+        on = panel.karaoke and synced
+        container.add_item(discord.ui.ActionRow(
+            self._button("Karaoke", "🎙️", Style.success if on else Style.secondary, self.karaoke_toggle,
+                         disabled=not synced),
+            self._button("−0.5s", None, Style.secondary, self.minus, disabled=not synced),
+            self._button(format_offset(panel.offset), "⏱️", Style.secondary, self.reset_offset, disabled=not synced),
+            self._button("+0.5s", None, Style.secondary, self.plus, disabled=not synced),
+        ))
+        container.add_item(discord.ui.ActionRow(
+            self._button("Cari", "🔎", Style.primary, self.search),
+            self._button("Smart", "✨", Style.secondary, self.smart),
+            self._button("Ikuti", "🔗", Style.success if panel.follow else Style.secondary, self.follow),
+        ))
         paging = not panel.live and len(panel.pages) > 1
-        self.prev_page.disabled = not paging or panel.page == 0
-        self.next_page.disabled = not paging or panel.page >= len(panel.pages) - 1
-        self.follow.style = discord.ButtonStyle.success if panel.follow else discord.ButtonStyle.secondary
+        pages = f"Hal. {panel.page + 1}/{len(panel.pages)}" if paging else "Hal. 1/1"
+        container.add_item(discord.ui.ActionRow(
+            self._button(None, "◀️", Style.secondary, self.prev_page, disabled=not paging or panel.page == 0),
+            self._button(pages, None, Style.secondary, None, disabled=True),
+            self._button(None, "▶️", Style.secondary, self.next_page,
+                         disabled=not paging or panel.page >= len(panel.pages) - 1),
+            self._button("Tutup", "✖️", Style.danger, self.close),
+        ))
+        footer = [f"Offset {format_offset(panel.offset)}"]
+        if panel.results:
+            footer.append(f"Hasil {panel.index + 1}/{len(panel.results)}")
+        footer.append("Ikuti lagu: " + ("aktif" if panel.follow else "mati"))
+        container.add_item(discord.ui.TextDisplay("-# " + " · ".join(footer)))
+        self.add_item(container)
+
+    @staticmethod
+    def _button(label, emoji, style, callback, disabled: bool = False) -> discord.ui.Button:
+        button = discord.ui.Button(label=label, emoji=emoji, style=style, disabled=disabled)
+        if callback:
+            button.callback = callback
+        return button
 
     async def _update(self, interaction: discord.Interaction) -> None:
-        await interaction.response.edit_message(embed=self.panel.embed(), view=self.panel.new_view())
+        await interaction.response.edit_message(view=self.panel.new_view())
         self.panel._last_edit = time.monotonic()
 
-    @discord.ui.button(label="Karaoke: ON", emoji="🎙️", row=2)
-    async def karaoke_toggle(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+    async def karaoke_toggle(self, interaction: discord.Interaction) -> None:
         self.panel.karaoke = not self.panel.karaoke
         await self._update(interaction)
 
-    @discord.ui.button(label="-0.5s", style=discord.ButtonStyle.secondary, row=2)
-    async def minus(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+    async def minus(self, interaction: discord.Interaction) -> None:
         self.panel.offset -= OFFSET_STEP
         await self._update(interaction)
 
-    @discord.ui.button(label="0.0s", style=discord.ButtonStyle.secondary, row=2)
-    async def offset_label(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
-        self.panel.offset = 0.0  # tap the label to reset
+    async def reset_offset(self, interaction: discord.Interaction) -> None:
+        self.panel.offset = 0.0  # tap the offset to reset it
         await self._update(interaction)
 
-    @discord.ui.button(label="+0.5s", style=discord.ButtonStyle.secondary, row=2)
-    async def plus(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+    async def plus(self, interaction: discord.Interaction) -> None:
         self.panel.offset += OFFSET_STEP
         await self._update(interaction)
 
-    @discord.ui.button(emoji="◀️", style=discord.ButtonStyle.secondary, row=3)
-    async def prev_page(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+    async def prev_page(self, interaction: discord.Interaction) -> None:
         self.panel.page = max(0, self.panel.page - 1)
         await self._update(interaction)
 
-    @discord.ui.button(emoji="▶️", style=discord.ButtonStyle.secondary, row=3)
-    async def next_page(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+    async def next_page(self, interaction: discord.Interaction) -> None:
         self.panel.page += 1
         await self._update(interaction)
 
-    @discord.ui.button(label="Cari", emoji="🔎", style=discord.ButtonStyle.primary, row=3)
-    async def search(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+    async def search(self, interaction: discord.Interaction) -> None:
         await interaction.response.send_modal(LyricsSearchModal(self.panel))
 
-    @discord.ui.button(label="Smart", emoji="✨", style=discord.ButtonStyle.primary, row=3)
-    async def smart(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+    async def smart(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
         self.panel.follow = True
         await self.panel.smart_search_current()
         await self.panel.render(force=True)
 
-    @discord.ui.button(label="SimpMusic ID", emoji="🆔", style=discord.ButtonStyle.secondary, row=3)
-    async def simpmusic(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
-        await interaction.response.defer()
-        await self.panel.simpmusic_current()
-        await self.panel.render(force=True)
-
-    @discord.ui.button(label="Ikuti lagu", emoji="🔗", row=4)
-    async def follow(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+    async def follow(self, interaction: discord.Interaction) -> None:
         self.panel.follow = not self.panel.follow
         await self._update(interaction)
 
-    @discord.ui.button(label="Tutup", emoji="✖️", style=discord.ButtonStyle.danger, row=4)
-    async def close(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+    async def close(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
         await self.panel.bot.drop_lyrics_panel(self.panel, delete=True)
 
@@ -388,14 +417,14 @@ class ResultSelect(discord.ui.Select):
                                           fmt_time(item.duration) if item.duration else "",
                                           f"cocok {round(item.score)}%") if t)
             label = ("⭐ " if item.primary else "") + (item.track_name or "Unknown")
-            options.append(discord.SelectOption(label=label[:100], value=str(i),
-                                                description=f"{detail} · {tags}"[:100],
+            options.append(discord.SelectOption(label=label[:60], value=str(i),
+                                                description=f"{detail} · {tags}"[:50],
                                                 default=i == panel.index))
-        super().__init__(placeholder="Pilih hasil lirik…", options=options, row=1)
+        super().__init__(placeholder="📄 Pilih hasil lirik", options=options)
 
     async def callback(self, interaction: discord.Interaction) -> None:
         self.panel.select(int(self.values[0]))
-        await interaction.response.edit_message(embed=self.panel.embed(), view=self.panel.new_view())
+        await interaction.response.edit_message(view=self.panel.new_view())
 
 
 class SourceSelect(discord.ui.Select):
@@ -405,7 +434,7 @@ class SourceSelect(discord.ui.Select):
         self.panel = panel
         options = [discord.SelectOption(label=f"Sumber: {label}"[:100], value=key, default=key == panel.source)
                    for key, label in SOURCES.items()]
-        super().__init__(placeholder="Sumber lirik", options=options, row=0)
+        super().__init__(placeholder="🌐 Sumber lirik", options=options)
 
     async def callback(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()

@@ -6,14 +6,16 @@ import hashlib
 import io
 import os
 import random
+import time
 from functools import lru_cache
 from typing import TYPE_CHECKING, Optional
 
 import discord
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
+from .. import theme
 from ..lyrics.matching import clean_search_title
-from .player import FILTER_LABELS, LOOP_LABELS, GuildPlayer, LoopMode, Track, fmt_time
+from .player import FILTER_LABELS, FILTERS, LOOP_LABELS, GuildPlayer, LoopMode, Track, fmt_time
 
 if TYPE_CHECKING:
     from ..bot import Stellar
@@ -152,41 +154,18 @@ def render_card(art_bytes: Optional[bytes], track: Track) -> tuple[io.BytesIO, i
     return out, (accent[0] << 16) | (accent[1] << 8) | accent[2]
 
 
-def progress_bar(position: float, duration: Optional[int], width: int = 20) -> str:
+def progress_bar(position: float, duration: Optional[int], width: int = 16) -> str:
     if not duration:
         return f"`{fmt_time(position)}` 🔴 **LIVE**"
     ratio = min(max(position / duration, 0), 1)
     filled = round(ratio * width)
-    bar = "━" * filled + "●" + "─" * (width - filled)
+    bar = "▰" * filled + "▱" * (width - filled)
     return f"`{fmt_time(position)}` {bar} `{fmt_time(duration)}`"
 
 
-def player_embed(player: GuildPlayer) -> discord.Embed:
-    track = player.current
-    if not track:
-        embed = discord.Embed(title="Antrean selesai", color=0x2B2D31,
-                              description="Putar lagu lagi dengan `/play` atau tombol **Tambah lagu**.")
-        embed.set_footer(text="Stellar · Music & Karaoke")
-        return embed
-    state = "⏸️ Dijeda" if player.is_paused else "▶️ Memutar"
-    embed = discord.Embed(color=player.accent, title=track.title[:256], url=track.url,
-                          description=f"{state}\n{progress_bar(player.position, track.duration)}")
-    embed.set_author(name="Stellar Player")
-    embed.add_field(name="Channel", value=track.uploader[:1024] or "—")
-    embed.add_field(name="Diminta oleh", value=f"<@{track.requester_id}>" if track.requester_id else track.requester or "—")
-    embed.add_field(name="Volume", value=f"{round(player.volume * 100)}%")
-    embed.add_field(name="Loop", value=LOOP_LABELS[player.loop_mode])
-    embed.add_field(name="Filter", value=FILTER_LABELS.get(player.filter, player.filter))
-    embed.add_field(name="Autoplay", value="Aktif" if player.autoplay else "Mati")
-    upcoming = list(player.queue)[:3]
-    if upcoming:
-        embed.add_field(name="Berikutnya", inline=False,
-                        value="\n".join(f"`{i}.` {t.title[:70]} · `{fmt_time(t.duration)}`"
-                                        for i, t in enumerate(upcoming, 1)))
-    total = sum(t.duration or 0 for t in player.queue)
-    embed.set_footer(text=f"{len(player.queue)} lagu di antrean · total {fmt_time(total)}")
-    embed.set_image(url="attachment://card.png")
-    return embed
+def _short(text: str, limit: int) -> str:
+    text = discord.utils.escape_markdown(text)
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
 
 # ------------------------------------------------------------------ views
@@ -198,129 +177,217 @@ async def _controller(interaction: discord.Interaction) -> Optional[GuildPlayer]
     voice = guild.voice_client if guild else None
     member = interaction.user if isinstance(interaction.user, discord.Member) else None
     if not guild or not voice or not member or not member.voice or member.voice.channel != voice.channel:
-        await interaction.response.send_message("Masuk ke voice channel Stellar dulu untuk memakai kontrol ini.",
-                                                ephemeral=True)
+        await interaction.response.send_message(
+            embed=theme.error("Kontrol ini hanya untuk pendengar.", "Masuk ke voice channel Stellar dulu."),
+            ephemeral=True)
         return None
     return bot.get_player(guild)
 
 
-class PlayerView(discord.ui.View):
-    """Persistent controls (custom_id based) so buttons work after a restart."""
+async def _update_panel(interaction: discord.Interaction, player: GuildPlayer) -> None:
+    message = interaction.message
+    if message and message.flags.components_v2:
+        await interaction.response.edit_message(view=PlayerView(player))
+    else:  # an old embed-style panel: refresh the current one instead
+        await interaction.response.defer()
+        bot: "Stellar" = interaction.client  # type: ignore[assignment]
+        await bot.refresh_panel(player)
+
+
+class _Control(discord.ui.Button):
+    """Persistent player button; its handler lives in HANDLERS, keyed by name."""
+
+    def __init__(self, key: str, *, emoji: str, style=discord.ButtonStyle.secondary,
+                 label: Optional[str] = None, disabled: bool = False) -> None:
+        super().__init__(custom_id=f"stellar:{key}", emoji=emoji, style=style, label=label, disabled=disabled)
+        self.key = key
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        await HANDLERS[self.key](interaction)
+
+
+class _FilterSelect(discord.ui.Select):
+    def __init__(self, current: Optional[str] = None) -> None:
+        super().__init__(custom_id="stellar:filter", placeholder="🎚️ Filter audio",
+                         options=[discord.SelectOption(label=label, value=name, default=name == current)
+                                  for name, label in FILTER_LABELS.items()])
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        if not (player := await _controller(interaction)):
+            return
+        await player.set_filter(self.values[0])
+        await _update_panel(interaction, player)
+
+
+class PlayerView(discord.ui.LayoutView):
+    """The now-playing card: one Components V2 container with the controls inside.
+
+    Controls carry fixed custom_ids so they keep working after a restart."""
 
     def __init__(self, player: Optional[GuildPlayer] = None) -> None:
         super().__init__(timeout=None)
-        if not player:
-            return
-        self.toggle.emoji = "▶️" if player.is_paused else "⏸️"
-        self.toggle.style = discord.ButtonStyle.success if player.is_paused else discord.ButtonStyle.primary
-        self.previous.disabled = not player.history
-        self.loop.emoji = "🔂" if player.loop_mode is LoopMode.TRACK else "🔁"
-        self.loop.style = (discord.ButtonStyle.secondary if player.loop_mode is LoopMode.OFF
-                           else discord.ButtonStyle.success)
-        self.autoplay.style = discord.ButtonStyle.success if player.autoplay else discord.ButtonStyle.secondary
+        Style = discord.ButtonStyle
+        paused = bool(player and player.is_paused)
+        loop = player.loop_mode if player else LoopMode.OFF
+        auto = bool(player and player.autoplay)
 
-    async def _refresh(self, interaction: discord.Interaction, player: GuildPlayer) -> None:
-        await interaction.response.edit_message(embed=player_embed(player), view=PlayerView(player))
+        transport = discord.ui.ActionRow(
+            _Control("prev", emoji="⏮️", disabled=bool(player) and not player.history),
+            _Control("toggle", emoji="▶️" if paused else "⏸️", style=Style.success if paused else Style.primary),
+            _Control("skip", emoji="⏭️"),
+            _Control("loop", emoji="🔂" if loop is LoopMode.TRACK else "🔁",
+                     style=Style.secondary if loop is LoopMode.OFF else Style.success),
+            _Control("stop", emoji="⏹️", style=Style.danger),
+        )
+        tools = discord.ui.ActionRow(
+            _Control("shuffle", emoji="🔀"),
+            _Control("voldown", emoji="🔉"),
+            _Control("volup", emoji="🔊"),
+            _Control("autoplay", emoji="♾️", style=Style.success if auto else Style.secondary),
+            _Control("queue", emoji="📜"),
+        )
+        actions = discord.ui.ActionRow(
+            _Control("lyrics", emoji="🎤", label="Lirik & Karaoke"),
+            _Control("add", emoji="➕", label="Tambah lagu"),
+        )
+        filters = discord.ui.ActionRow(_FilterSelect(player.filter if player else None))
 
-    @discord.ui.button(emoji="⏮️", style=discord.ButtonStyle.secondary, custom_id="stellar:prev", row=0)
-    async def previous(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
-        if not (player := await _controller(interaction)):
+        if not player or not player.current:
+            # Registration copy for persistence: controls only.
+            self.add_item(discord.ui.Container(transport, tools, actions, filters))
             return
-        await interaction.response.defer()
-        if not await player.previous():
-            await interaction.followup.send("Belum ada lagu sebelumnya.", ephemeral=True)
 
-    @discord.ui.button(emoji="⏸️", style=discord.ButtonStyle.primary, custom_id="stellar:toggle", row=0)
-    async def toggle(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
-        if not (player := await _controller(interaction)):
-            return
-        if player.toggle_pause() is None:
-            await interaction.response.send_message("Tidak ada lagu aktif.", ephemeral=True)
-            return
-        await self._refresh(interaction, player)
+        track = player.current
+        requester = f"<@{track.requester_id}>" if track.requester_id else (track.requester or "—")
+        state = "⏸️ **Dijeda**" if paused else "▶️ **Memutar**"
+        if not paused and track.duration:
+            # Discord counts this down live on every client, between panel refreshes.
+            speed = FILTERS.get(player.filter, ("", 1.0))[1] or 1.0
+            ends = int(time.time() + max(track.duration - player.position, 0) / speed)
+            state += f" · selesai <t:{ends}:R>"
+        header = (f"### [{_short(track.title, 90)}]({track.url})\n"
+                  f"{_short(track.uploader or '—', 60)} · diminta {requester}")
+        upcoming = list(player.queue)[:3]
+        total = sum(t.duration or 0 for t in player.queue)
+        status = " · ".join([
+            f"🔊 {round(player.volume * 100)}%",
+            f"🔁 {LOOP_LABELS[loop]}",
+            f"🎚️ {FILTER_LABELS.get(player.filter, player.filter)}",
+            f"♾️ {'Aktif' if auto else 'Mati'}",
+        ])
 
-    @discord.ui.button(emoji="⏭️", style=discord.ButtonStyle.secondary, custom_id="stellar:skip", row=0)
-    async def skip(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
-        if not (player := await _controller(interaction)):
-            return
-        if not player.skip():
-            await interaction.response.send_message("Tidak ada lagu aktif.", ephemeral=True)
-            return
-        await interaction.response.defer()
+        container = discord.ui.Container(accent_colour=player.accent)
+        container.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem("attachment://card.png")))
+        container.add_item(discord.ui.TextDisplay(header))
+        container.add_item(discord.ui.TextDisplay(f"{state}\n{progress_bar(player.position, track.duration)}"))
+        container.add_item(discord.ui.Separator())
+        for row in (transport, tools, actions, filters):
+            container.add_item(row)
+        container.add_item(discord.ui.Separator())
+        if upcoming:
+            lines = "\n".join(f"`{i}` {_short(t.title, 48)} · `{fmt_time(t.duration)}`"
+                              for i, t in enumerate(upcoming, 1))
+            more = f" · +{len(player.queue) - 3} lagi" if len(player.queue) > 3 else ""
+            container.add_item(discord.ui.TextDisplay(f"**Berikutnya**{more}\n{lines}"))
+        container.add_item(discord.ui.TextDisplay(
+            f"-# {status} · {len(player.queue)} lagu ({fmt_time(total)})"))
+        self.add_item(container)
 
-    @discord.ui.button(emoji="⏹️", style=discord.ButtonStyle.danger, custom_id="stellar:stop", row=0)
-    async def stop_button(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
-        if not (player := await _controller(interaction)):
-            return
+
+def finished_view() -> discord.ui.LayoutView:
+    view = discord.ui.LayoutView(timeout=None)
+    view.add_item(discord.ui.Container(
+        discord.ui.TextDisplay("### ⏹️ Antrean selesai\nPutar lagu lagi dengan `/play <judul>`."),
+        discord.ui.TextDisplay("-# Stellar · Music & Karaoke"),
+        accent_colour=theme.NEUTRAL))
+    return view
+
+
+# ---------------------------------------------------------------- handlers
+
+async def _h_prev(interaction: discord.Interaction) -> None:
+    if not (player := await _controller(interaction)):
+        return
+    await interaction.response.defer()
+    if not await player.previous():
+        await interaction.followup.send(embed=theme.warning("Belum ada lagu sebelumnya."), ephemeral=True)
+
+
+async def _h_toggle(interaction: discord.Interaction) -> None:
+    if not (player := await _controller(interaction)):
+        return
+    if player.toggle_pause() is None:
+        await interaction.response.send_message(embed=theme.warning("Tidak ada lagu yang aktif."), ephemeral=True)
+        return
+    await _update_panel(interaction, player)
+
+
+async def _h_skip(interaction: discord.Interaction) -> None:
+    if not (player := await _controller(interaction)):
+        return
+    if not player.skip():
+        await interaction.response.send_message(embed=theme.warning("Tidak ada lagu yang aktif."), ephemeral=True)
+        return
+    await interaction.response.defer()
+
+
+async def _h_stop(interaction: discord.Interaction) -> None:
+    if not (player := await _controller(interaction)):
+        return
+    bot: "Stellar" = interaction.client  # type: ignore[assignment]
+
+    async def do_stop() -> str:
         player.stop()
-        await interaction.response.edit_message(embed=player_embed(player), view=None, attachments=[])
+        await bot.refresh_panel(player, finished=True)
+        return "⏹️ Musik dihentikan dan antrean dikosongkan."
+    await theme.confirm(interaction, f"Hentikan musik dan hapus **{len(player.queue)} lagu** di antrean?",
+                        do_stop, "Ya, hentikan")
 
-    @discord.ui.button(emoji="🔀", style=discord.ButtonStyle.secondary, custom_id="stellar:shuffle", row=1)
-    async def shuffle(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+
+def _simple(action):
+    async def handler(interaction: discord.Interaction) -> None:
         if not (player := await _controller(interaction)):
             return
-        player.shuffle()
-        await self._refresh(interaction, player)
+        action(player)
+        await _update_panel(interaction, player)
+    return handler
 
-    @discord.ui.button(emoji="🔁", style=discord.ButtonStyle.secondary, custom_id="stellar:loop", row=1)
-    async def loop(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
-        if not (player := await _controller(interaction)):
-            return
-        player.cycle_loop()
-        await self._refresh(interaction, player)
 
-    @discord.ui.button(emoji="🔉", style=discord.ButtonStyle.secondary, custom_id="stellar:voldown", row=1)
-    async def volume_down(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
-        if not (player := await _controller(interaction)):
-            return
-        player.set_volume(round(player.volume * 100) - 10)
-        await self._refresh(interaction, player)
+async def _h_lyrics(interaction: discord.Interaction) -> None:
+    if not (player := await _controller(interaction)):
+        return
+    await interaction.response.defer()
+    bot: "Stellar" = interaction.client  # type: ignore[assignment]
+    await bot.open_lyrics(interaction.channel, player, karaoke=True)
 
-    @discord.ui.button(emoji="🔊", style=discord.ButtonStyle.secondary, custom_id="stellar:volup", row=1)
-    async def volume_up(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
-        if not (player := await _controller(interaction)):
-            return
-        player.set_volume(round(player.volume * 100) + 10)
-        await self._refresh(interaction, player)
 
-    @discord.ui.button(emoji="♾️", style=discord.ButtonStyle.secondary, custom_id="stellar:autoplay", row=1)
-    async def autoplay(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
-        if not (player := await _controller(interaction)):
-            return
-        player.autoplay = not player.autoplay
-        await self._refresh(interaction, player)
+async def _h_queue(interaction: discord.Interaction) -> None:
+    bot: "Stellar" = interaction.client  # type: ignore[assignment]
+    if not interaction.guild:
+        return
+    view = QueueView(bot.get_player(interaction.guild), interaction.user.id)
+    view.interaction = interaction
+    await interaction.response.send_message(view=view, ephemeral=True)
 
-    @discord.ui.button(label="Lirik & Karaoke", emoji="🎤", style=discord.ButtonStyle.success,
-                       custom_id="stellar:lyrics", row=2)
-    async def lyrics(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
-        if not (player := await _controller(interaction)):
-            return
-        await interaction.response.defer()
-        bot: "Stellar" = interaction.client  # type: ignore[assignment]
-        await bot.open_lyrics(interaction.channel, player, karaoke=True)
 
-    @discord.ui.button(label="Antrean", emoji="📜", style=discord.ButtonStyle.secondary,
-                       custom_id="stellar:queue", row=2)
-    async def queue(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
-        bot: "Stellar" = interaction.client  # type: ignore[assignment]
-        if not interaction.guild:
-            return
-        view = QueueView(bot.get_player(interaction.guild))
-        await interaction.response.send_message(embed=view.embed(), view=view, ephemeral=True)
+async def _h_add(interaction: discord.Interaction) -> None:
+    if await _controller(interaction):
+        await interaction.response.send_modal(AddSongModal())
 
-    @discord.ui.button(label="Tambah lagu", emoji="➕", style=discord.ButtonStyle.secondary,
-                       custom_id="stellar:add", row=2)
-    async def add(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
-        if await _controller(interaction):
-            await interaction.response.send_modal(AddSongModal())
 
-    @discord.ui.select(placeholder="🎚️ Filter audio…", custom_id="stellar:filter", row=3,
-                       options=[discord.SelectOption(label=label, value=name) for name, label in FILTER_LABELS.items()])
-    async def filter_select(self, interaction: discord.Interaction, select: discord.ui.Select) -> None:
-        if not (player := await _controller(interaction)):
-            return
-        await interaction.response.defer()
-        await player.set_filter(select.values[0])
+def _toggle_autoplay(player: GuildPlayer) -> None:
+    player.autoplay = not player.autoplay
+
+
+HANDLERS = {
+    "prev": _h_prev, "toggle": _h_toggle, "skip": _h_skip, "stop": _h_stop,
+    "loop": _simple(lambda p: p.cycle_loop()),
+    "shuffle": _simple(lambda p: p.shuffle()),
+    "voldown": _simple(lambda p: p.set_volume(round(p.volume * 100) - 10)),
+    "volup": _simple(lambda p: p.set_volume(round(p.volume * 100) + 10)),
+    "autoplay": _simple(_toggle_autoplay),
+    "lyrics": _h_lyrics, "queue": _h_queue, "add": _h_add,
+}
 
 
 class AddSongModal(discord.ui.Modal, title="Tambah lagu ke antrean"):
@@ -334,82 +401,145 @@ class AddSongModal(discord.ui.Modal, title="Tambah lagu ke antrean"):
         if not interaction.guild or not isinstance(member, discord.Member):
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
-        message = await bot.enqueue(interaction.guild, member, interaction.channel, str(self.query))
-        await interaction.followup.send(message, ephemeral=True)
+        result = await bot.enqueue(interaction.guild, member, interaction.channel, str(self.query))
+        await interaction.followup.send(embed=result, ephemeral=True)
 
 
-class QueueView(discord.ui.View):
+class QueueView(theme.TimeoutLayout):
     PER_PAGE = 10
 
-    def __init__(self, player: GuildPlayer) -> None:
-        super().__init__(timeout=180)
+    def __init__(self, player: GuildPlayer, owner_id: Optional[int] = None) -> None:
+        super().__init__(timeout=180, owner_id=owner_id)
         self.player = player
         self.page = 0
-        self._sync()
+        self.build()
 
     @property
     def pages(self) -> int:
         return max(1, -(-len(self.player.queue) // self.PER_PAGE))
 
-    def _sync(self) -> None:
-        self.page = min(self.page, self.pages - 1)
-        self.back.disabled = self.page == 0
-        self.forward.disabled = self.page >= self.pages - 1
-
-    def embed(self) -> discord.Embed:
+    def build(self) -> None:
+        self.clear_items()
         player = self.player
-        embed = discord.Embed(title="📜 Antrean Stellar", color=player.accent)
+        self.page = min(self.page, self.pages - 1)
+        container = discord.ui.Container(accent_colour=player.accent)
+        container.add_item(discord.ui.TextDisplay("### 📜 Antrean"))
         if player.current:
-            embed.description = (f"**Sedang diputar**\n[{player.current.title}]({player.current.url}) · "
-                                 f"`{fmt_time(player.position)} / {fmt_time(player.current.duration)}`\n\n")
+            now = (f"**Sedang diputar**\n[{_short(player.current.title, 70)}]({player.current.url})\n"
+                   f"-# `{fmt_time(player.position)} / {fmt_time(player.current.duration)}` · "
+                   f"{_short(player.current.uploader or '—', 40)}")
+            if player.current.thumbnail:
+                container.add_item(discord.ui.Section(now, accessory=discord.ui.Thumbnail(player.current.thumbnail)))
+            else:
+                container.add_item(discord.ui.TextDisplay(now))
         else:
-            embed.description = "Tidak ada lagu yang diputar.\n\n"
+            container.add_item(discord.ui.TextDisplay("Tidak ada lagu yang sedang diputar."))
+        container.add_item(discord.ui.Separator())
         start = self.page * self.PER_PAGE
         items = list(player.queue)[start:start + self.PER_PAGE]
         if items:
-            embed.description += "\n".join(
-                f"`{i}.` {t.title[:60]} · `{fmt_time(t.duration)}` · {t.requester or '—'}"
-                for i, t in enumerate(items, start + 1))
+            container.add_item(discord.ui.TextDisplay("\n".join(
+                f"`{i:>2}` {_short(t.title, 45)} · `{fmt_time(t.duration)}`"
+                for i, t in enumerate(items, start + 1))))
         else:
-            embed.description += "Antrean kosong."
+            container.add_item(discord.ui.TextDisplay("Antrean kosong.\n-# 💡 Tambah lagu dengan `/play <judul>`."))
+        container.add_item(discord.ui.Separator())
+        back = discord.ui.Button(emoji="◀️", disabled=self.page == 0)
+        indicator = discord.ui.Button(label=f"Hal. {self.page + 1}/{self.pages}", disabled=True)
+        forward = discord.ui.Button(emoji="▶️", disabled=self.page >= self.pages - 1)
+        back.callback = self._go(-1)
+        forward.callback = self._go(1)
+        container.add_item(discord.ui.ActionRow(back, indicator, forward))
         total = sum(t.duration or 0 for t in player.queue)
-        embed.set_footer(text=f"Halaman {self.page + 1}/{self.pages} · {len(player.queue)} lagu · {fmt_time(total)}"
-                              f" · Loop: {LOOP_LABELS[player.loop_mode]}")
-        return embed
+        container.add_item(discord.ui.TextDisplay(
+            f"-# {len(player.queue)} lagu · total {fmt_time(total)} · Loop {LOOP_LABELS[player.loop_mode]}"))
+        self.add_item(container)
 
-    @discord.ui.button(emoji="◀️", style=discord.ButtonStyle.secondary)
-    async def back(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
-        self.page -= 1
-        self._sync()
-        await interaction.response.edit_message(embed=self.embed(), view=self)
-
-    @discord.ui.button(emoji="▶️", style=discord.ButtonStyle.secondary)
-    async def forward(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
-        self.page += 1
-        self._sync()
-        await interaction.response.edit_message(embed=self.embed(), view=self)
+    def _go(self, step: int):
+        async def callback(interaction: discord.Interaction) -> None:
+            self.page += step
+            self.build()
+            await interaction.response.edit_message(view=self)
+        return callback
 
 
-class SearchSelect(discord.ui.Select):
-    def __init__(self, tracks: list[Track]) -> None:
+class SearchView(theme.TimeoutLayout):
+    """Search results card: 5 results per page with cover thumbnails, a numbered
+    button per result, and page navigation, all inside one container."""
+
+    PER_PAGE = 5
+
+    def __init__(self, tracks: list[Track], query: str, owner_id: Optional[int] = None) -> None:
+        super().__init__(timeout=120, owner_id=owner_id)
         self.tracks = tracks
-        super().__init__(placeholder="Pilih lagu untuk diputar…", options=[
-            discord.SelectOption(label=t.title[:100], value=str(i),
-                                 description=f"{t.uploader} · {fmt_time(t.duration)}"[:100])
-            for i, t in enumerate(tracks)])
+        self.query = query
+        self.page = 0
+        self.build()
 
-    async def callback(self, interaction: discord.Interaction) -> None:
-        bot: "Stellar" = interaction.client  # type: ignore[assignment]
-        member = interaction.user
-        if not interaction.guild or not isinstance(member, discord.Member):
-            return
-        await interaction.response.defer()
-        track = self.tracks[int(self.values[0])]
-        message = await bot.enqueue(interaction.guild, member, interaction.channel, track.url)
-        await interaction.edit_original_response(content=message, embed=None, view=None)
+    @property
+    def pages(self) -> int:
+        return max(1, -(-len(self.tracks) // self.PER_PAGE))
 
+    def build(self) -> None:
+        self.clear_items()
+        container = discord.ui.Container(accent_colour=theme.BRAND)
+        container.add_item(discord.ui.TextDisplay(
+            f"### 🔎 Hasil pencarian\n-# “{_short(self.query, 80)}” · {len(self.tracks)} hasil"))
+        container.add_item(discord.ui.Separator())
+        start = self.page * self.PER_PAGE
+        picks = []
+        for n, track in enumerate(self.tracks[start:start + self.PER_PAGE], start + 1):
+            text = (f"**`{n}`** [{_short(track.title, 70)}]({track.url})\n"
+                    f"-# {_short(track.uploader or '—', 40)} · `{fmt_time(track.duration)}`")
+            if track.thumbnail:
+                container.add_item(discord.ui.Section(text, accessory=discord.ui.Thumbnail(track.thumbnail)))
+            else:
+                container.add_item(discord.ui.TextDisplay(text))
+            button = discord.ui.Button(label=f"Putar {n}", style=discord.ButtonStyle.primary)
+            button.callback = self._play(n - 1)
+            picks.append(button)
+        container.add_item(discord.ui.Separator())
+        container.add_item(discord.ui.ActionRow(*picks))
+        back = discord.ui.Button(emoji="◀️", disabled=self.page == 0)
+        indicator = discord.ui.Button(label=f"Hal. {self.page + 1}/{self.pages}", disabled=True)
+        forward = discord.ui.Button(emoji="▶️", disabled=self.page >= self.pages - 1)
+        back.callback = self._go(-1)
+        forward.callback = self._go(1)
+        container.add_item(discord.ui.ActionRow(back, indicator, forward))
+        container.add_item(discord.ui.TextDisplay("-# Tekan Putar sesuai nomor lagu · hilang setelah 2 menit"))
+        self.add_item(container)
 
-class SearchView(discord.ui.View):
-    def __init__(self, tracks: list[Track]) -> None:
-        super().__init__(timeout=120)
-        self.add_item(SearchSelect(tracks))
+    def _go(self, step: int):
+        async def callback(interaction: discord.Interaction) -> None:
+            self.page += step
+            self.build()
+            await interaction.response.edit_message(view=self)
+        return callback
+
+    async def on_timeout(self) -> None:
+        # Expired results are just clutter: remove the message.
+        try:
+            if self.message:
+                await self.message.delete()
+            elif self.interaction:
+                await self.interaction.delete_original_response()
+        except discord.HTTPException:
+            pass
+
+    def _play(self, index: int):
+        async def callback(interaction: discord.Interaction) -> None:
+            bot: "Stellar" = interaction.client  # type: ignore[assignment]
+            member = interaction.user
+            if not interaction.guild or not isinstance(member, discord.Member):
+                return
+            await interaction.response.defer()
+            self.stop()
+            track = self.tracks[index]
+            result = await bot.enqueue(interaction.guild, member, interaction.channel, track.url)
+            done = discord.ui.LayoutView(timeout=None)
+            text = result.description or ""
+            text = f"{text}\n-# dari pencarian “{_short(self.query, 80)}”"
+            done.add_item(discord.ui.Container(discord.ui.TextDisplay(text),
+                                               accent_colour=result.colour.value if result.colour else theme.BRAND))
+            await interaction.edit_original_response(view=done)
+        return callback

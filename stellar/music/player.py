@@ -40,12 +40,12 @@ FILTERS: dict[str, tuple[str, float]] = {
     "bassboost": ("bass=g=8:f=110,dynaudnorm=f=200", 1.0),
     "nightcore": ("aresample=48000,asetrate=60000,aresample=48000", 1.25),
     "vaporwave": ("aresample=48000,asetrate=38400,aresample=48000", 0.8),
-    "8d": ("apulsator=hz=0.08", 1.0),
     "karaoke": ("pan=stereo|c0=c0-c1|c1=c1-c0", 1.0),
+    "8d": ("apulsator=hz=0.08", 1.0),
 }
 FILTER_LABELS = {
     "off": "Normal", "bassboost": "Bass Boost", "nightcore": "Nightcore",
-    "vaporwave": "Vaporwave", "8d": "8D Audio", "karaoke": "Karaoke (vokal dikurangi)",
+    "vaporwave": "Vaporwave", "karaoke": "Karaoke (vokal dikurangi)", "8d": "8D Audio",
 }
 
 
@@ -249,6 +249,12 @@ class GuildPlayer:
     async def play_next(self) -> None:
         async with self.lock:
             voice = self.voice
+            if self.current and not self.is_active:
+                # Playback died without its `after` callback (e.g. a network drop):
+                # drop the stale track so the queue can move on.
+                self._generation += 1
+                self.history.append(self.current)
+                self.current, self.source = None, None
             if not voice or not voice.is_connected() or self.current or self.is_active:
                 return
             while self.queue:

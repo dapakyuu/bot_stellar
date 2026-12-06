@@ -4,7 +4,10 @@ yt-dlp[default]>=2025.1.15
 # PO token provider plugin; active when POT_PROVIDER_URL is set (see docker-compose.yml).
 bgutil-ytdlp-pot-provider>=1.0
 aiohttp>=3.10,<4
-pykakasi>=2.3,<3
+# Romaji: MeCab (fugashi) + UniDic Lite dictionary.
+cutlet>=0.4
+fugashi>=1.3
+unidic-lite>=1.0.8
 python-dotenv>=1.0,<2
 Pillow>=10.1
 syncedlyrics>=1.0.1

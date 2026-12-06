@@ -7,9 +7,11 @@ from typing import Optional
 import discord
 from discord.ext import commands
 
+from .theme import error
 
-async def _reply(ctx: commands.Context, text: str) -> None:
-    await ctx.send(text, ephemeral=True)
+
+async def _reply(ctx: commands.Context, text: str, hint: str | None = None) -> None:
+    await ctx.send(embed=error(text, hint), ephemeral=True)
 
 
 def in_voice():
@@ -19,11 +21,13 @@ def in_voice():
             await _reply(ctx, "Perintah ini hanya bisa dipakai di server.")
             return False
         if not ctx.author.voice or not ctx.author.voice.channel:
-            await _reply(ctx, "Masuk ke voice channel terlebih dahulu.")
+            await _reply(ctx, "Kamu belum berada di voice channel.",
+                         "Masuk ke salah satu voice channel, lalu jalankan perintahnya lagi.")
             return False
         voice = ctx.guild.voice_client
         if voice and voice.channel != ctx.author.voice.channel and ctx.bot.get_player(ctx.guild).is_active:
-            await _reply(ctx, f"Stellar sedang dipakai di **{voice.channel}**.")
+            await _reply(ctx, f"Stellar sedang dipakai di **{voice.channel}**.",
+                         "Gabung ke channel itu untuk ikut mengontrol musik.")
             return False
         return True
     return commands.check(predicate)
@@ -32,7 +36,7 @@ def in_voice():
 def playing():
     async def predicate(ctx: commands.Context) -> bool:
         if not ctx.guild or not ctx.bot.get_player(ctx.guild).current:
-            await _reply(ctx, "Tidak ada lagu yang sedang diputar.")
+            await _reply(ctx, "Tidak ada lagu yang sedang diputar.", "Putar lagu dulu dengan `/play <judul>`.")
             return False
         return True
     return commands.check(predicate)

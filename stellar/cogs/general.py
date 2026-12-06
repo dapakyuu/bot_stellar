@@ -13,7 +13,9 @@ if TYPE_CHECKING:
     from ..bot import Stellar
 
 
-ACCENT = 0x8B5CF6
+from .. import theme
+
+ACCENT = theme.BRAND
 
 # (name, arguments, what it does, example arguments)
 CATEGORIES = {
@@ -59,7 +61,7 @@ CATEGORIES = {
     ]),
 }
 SOURCES_TEXT = ("LRCLIB · syncedlyrics · Better Lyrics · YouTube Music · Genius · "
-                "YouTube CC · MusicBrainz · SimpMusic")
+                "YouTube CC · MusicBrainz")
 
 
 def _find(name: str):
@@ -75,81 +77,83 @@ def _usage(name: str, args: str) -> str:
     return f"/{name} {args}".rstrip()
 
 
-def _home_embed(bot: "Stellar") -> discord.Embed:
+def _card(*items) -> discord.ui.Container:
+    return discord.ui.Container(*items, accent_colour=ACCENT)
+
+
+def _home(bot: "Stellar") -> list[discord.ui.Item]:
     total = sum(len(c[3]) for c in CATEGORIES.values())
-    embed = discord.Embed(color=ACCENT, title="✨ Stellar · Music & Karaoke", description=(
-        "Bot musik YouTube dengan lirik tersinkron dan mode karaoke.\n\n"
-        f"**Cara pakai:** setiap perintah bisa diketik sebagai `/play` atau `{PREFIX}play`.\n"
-        f"**Mulai cepat:** masuk voice channel, lalu `/play judul lagu`.\n"
-        "Pilih kategori di menu bawah untuk melihat semua perintah."))
-    for emoji, title, summary, commands_ in CATEGORIES.values():
-        names = " ".join(f"`{c[0]}`" for c in commands_)
-        embed.add_field(name=f"{emoji} {title}", value=f"{summary}\n{names}", inline=True)
-    embed.add_field(name="📖 Sumber lirik", value=SOURCES_TEXT, inline=False)
-    if bot.user:
-        embed.set_thumbnail(url=bot.user.display_avatar.url)
-    embed.set_footer(text=f"{total} perintah · {PREFIX}help <perintah> untuk detail · "
-                          "<wajib> [opsional]")
-    return embed
+    intro = ("### ✨ Stellar · Music & Karaoke\n"
+             "Bot musik YouTube dengan lirik tersinkron dan mode karaoke.\n"
+             f"-# Ketik sebagai `/play` atau `{PREFIX}play` · {total} perintah")
+    head = (discord.ui.Section(intro, accessory=discord.ui.Thumbnail(bot.user.display_avatar.url))
+            if bot.user else discord.ui.TextDisplay(intro))
+    start = ("**🚀 Mulai cepat**\n"
+             "`1` Masuk ke voice channel\n"
+             "`2` Ketik `/play judul lagu`\n"
+             "`3` Atur semuanya dari tombol di kartu player")
+    cats = "\n".join(f"{emoji} **{title}** · {summary}\n-# " + " ".join(f"`{c[0]}`" for c in cmds)
+                     for emoji, title, summary, cmds in CATEGORIES.values())
+    return [head, discord.ui.Separator(), discord.ui.TextDisplay(start), discord.ui.Separator(),
+            discord.ui.TextDisplay(cats), discord.ui.Separator(),
+            discord.ui.TextDisplay(f"**📖 Sumber lirik**\n-# {SOURCES_TEXT}")]
 
 
-def _category_embed(key: str) -> discord.Embed:
+def _category(key: str) -> list[discord.ui.Item]:
     emoji, title, summary, commands_ = CATEGORIES[key]
-    embed = discord.Embed(color=ACCENT, title=f"{emoji} {title}", description=f"*{summary}*")
+    lines = []
     for name, args, desc, example in commands_:
-        value = desc
+        line = f"**`{_usage(name, args)}`**\n{desc}"
         if example:
-            value += f"\n↳ contoh: `/{name} {example}`"
-        embed.add_field(name=_usage(name, args), value=value, inline=False)
-    embed.set_footer(text=f"<wajib> [opsional] · bisa juga diketik dengan {PREFIX} di depan")
-    return embed
+            line += f"\n-# contoh: `/{name} {example}`"
+        lines.append(line)
+    return [discord.ui.TextDisplay(f"### {emoji} {title}\n-# {summary}"), discord.ui.Separator(),
+            discord.ui.TextDisplay("\n\n".join(lines))]
 
 
-def _command_embed(emoji: str, title: str, cmd: tuple) -> discord.Embed:
+def _command_view(emoji: str, title: str, cmd: tuple) -> discord.ui.LayoutView:
     name, args, desc, example = cmd
-    embed = discord.Embed(color=ACCENT, title=f"{emoji} /{name}", description=desc)
-    embed.add_field(name="Penulisan", value=f"`{_usage(name, args)}`\n`{PREFIX}{name} {args}`".rstrip(),
-                    inline=False)
+    prefixed = f"{PREFIX}{name} {args}".rstrip()
+    body = f"**Penulisan**\n`{_usage(name, args)}`\n`{prefixed}`"
     if example:
-        embed.add_field(name="Contoh", value=f"`/{name} {example}`", inline=False)
-    embed.set_footer(text=f"Kategori: {title} · <wajib> [opsional]")
-    return embed
+        body += f"\n\n**Contoh**\n`/{name} {example}`"
+    view = discord.ui.LayoutView(timeout=None)
+    view.add_item(_card(
+        discord.ui.TextDisplay(f"### {emoji} /{name}\n{desc}"), discord.ui.Separator(),
+        discord.ui.TextDisplay(body),
+        discord.ui.TextDisplay(f"-# Kategori: {title} · <wajib> [opsional]")))
+    return view
 
 
 class CategorySelect(discord.ui.Select):
-    def __init__(self) -> None:
+    def __init__(self, current: str = "home") -> None:
         options = [discord.SelectOption(label="Beranda", value="home", emoji="✨",
-                                        description="Ringkasan dan cara pakai")]
-        options += [discord.SelectOption(label=title, value=key, emoji=emoji, description=summary)
+                                        description="Ringkasan dan cara pakai", default=current == "home")]
+        options += [discord.SelectOption(label=title, value=key, emoji=emoji, description=summary,
+                                         default=current == key)
                     for key, (emoji, title, summary, _) in CATEGORIES.items()]
         super().__init__(placeholder="📂 Pilih kategori perintah…", options=options)
 
     async def callback(self, interaction: discord.Interaction) -> None:
-        key = self.values[0]
-        embed = _home_embed(interaction.client) if key == "home" else _category_embed(key)
-        await interaction.response.edit_message(embed=embed, view=self.view)
+        view: HelpView = self.view  # type: ignore[assignment]
+        view.build(interaction.client, self.values[0])
+        await interaction.response.edit_message(view=view)
 
 
-class HelpView(discord.ui.View):
-    def __init__(self, author_id: int) -> None:
-        super().__init__(timeout=180)
-        self.author_id = author_id
-        self.message: Optional[discord.Message] = None
-        self.add_item(CategorySelect())
+class HelpView(theme.TimeoutLayout):
+    """Help card with a category picker; disabled after 3 minutes."""
 
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id != self.author_id:
-            await interaction.response.send_message(f"Ketik `{PREFIX}help` untuk membuka menu bantuanmu sendiri.",
-                                                    ephemeral=True)
-            return False
-        return True
+    def __init__(self, bot: "Stellar", author_id: int) -> None:
+        super().__init__(timeout=180, owner_id=author_id)
+        self.build(bot, "home")
 
-    async def on_timeout(self) -> None:
-        if self.message:
-            try:
-                await self.message.edit(view=None)
-            except discord.HTTPException:
-                pass
+    def build(self, bot, key: str) -> None:
+        self.clear_items()
+        items = _home(bot) if key == "home" else _category(key)
+        self.add_item(_card(
+            *items, discord.ui.Separator(),
+            discord.ui.ActionRow(CategorySelect(key)),
+            discord.ui.TextDisplay(f"-# `{PREFIX}help <perintah>` untuk detail · <wajib> [opsional]")))
 
 
 class General(commands.Cog):
@@ -162,13 +166,14 @@ class General(commands.Cog):
         if perintah:
             found = _find(perintah)
             if not found:
-                await ctx.send(f"Perintah `{perintah}` tidak ada. Ketik `{PREFIX}help` untuk daftar lengkap.",
+                await ctx.send(embed=theme.error(f"Perintah `{perintah}` tidak ditemukan.",
+                                                 f"Ketik `{PREFIX}help` untuk melihat daftar lengkap."),
                                ephemeral=True)
                 return
-            await ctx.send(embed=_command_embed(*found))
+            await ctx.send(view=_command_view(*found), ephemeral=True)
             return
-        view = HelpView(ctx.author.id)
-        view.message = await ctx.send(embed=_home_embed(self.bot), view=view)
+        view = HelpView(self.bot, ctx.author.id)
+        view.message = await ctx.send(view=view, ephemeral=True)
 
 
 async def setup(bot: "Stellar") -> None:

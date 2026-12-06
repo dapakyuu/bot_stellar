@@ -15,11 +15,12 @@ import aiohttp
 import discord
 from discord.ext import commands, tasks
 
+from . import theme
 from .config import ALONE_TIMEOUT, GUILD_ID, PREFIX
 from .lyrics.client import LyricsClient
 from .lyrics.ui import LyricsPanel
 from .music.player import MAX_QUEUE, GuildPlayer, Track, extract_tracks, fmt_time
-from .music.ui import PlayerView, player_embed, render_card
+from .music.ui import PlayerView, finished_view, render_card
 
 log = logging.getLogger("stellar")
 
@@ -48,6 +49,7 @@ class Stellar(commands.Bot):
         self.session: Optional[aiohttp.ClientSession] = None
         self.lyrics: LyricsClient  # set in setup_hook
         self._connect_locks: dict[int, asyncio.Lock] = {}
+        self._reconnecting: set[int] = set()
 
     # ---------------------------------------------------------- setup
     async def setup_hook(self) -> None:
@@ -92,12 +94,14 @@ class Stellar(commands.Bot):
     async def on_track_error(self, player: GuildPlayer, track: Track, error: Exception) -> None:
         if player.text_channel:
             reason = str(error).replace("ERROR: ", "")[:300]
-            await player.text_channel.send(f"⚠️ Tidak dapat memutar **{discord.utils.escape_markdown(track.title)}**,"
-                                           f" lanjut ke lagu berikutnya.\n-# {reason}")
+            await player.text_channel.send(embed=theme.warning(
+                f"Tidak dapat memutar **{discord.utils.escape_markdown(track.title)}**, lanjut ke lagu berikutnya.",
+                reason))
 
     async def on_idle_leave(self, player: GuildPlayer) -> None:
         if player.text_channel:
-            await player.text_channel.send("💤 Stellar keluar karena tidak ada aktivitas.")
+            await player.text_channel.send(embed=theme.notice(
+                "💤 Stellar keluar karena tidak ada aktivitas.", theme.NEUTRAL, hint="Panggil lagi dengan `/play <judul>`."))
         await self.disconnect_player(player.guild)
 
     # ---------------------------------------------------------- panel
@@ -126,9 +130,13 @@ class Stellar(commands.Bot):
                 pass
         try:
             player.panel_message = await player.text_channel.send(
-                embed=player_embed(player), view=PlayerView(player), file=file)
+                view=PlayerView(player), file=file)
         except discord.HTTPException as exc:
             log.warning("Could not send player panel: %s", exc)
+            return
+        lyrics = self.lyrics_panels.get(player.guild.id)
+        if lyrics and getattr(lyrics.channel, "id", None) == player.text_channel.id:
+            await lyrics.repost()
 
     async def refresh_panel(self, player: GuildPlayer, finished: bool = False) -> None:
         message = player.panel_message
@@ -136,16 +144,16 @@ class Stellar(commands.Bot):
             return
         try:
             if finished or not player.current:
-                await message.edit(embed=player_embed(player), view=None, attachments=[])
+                await message.edit(view=finished_view(), attachments=[])
                 player.panel_message = None
             else:
-                await message.edit(embed=player_embed(player), view=PlayerView(player))
+                await message.edit(view=PlayerView(player))
         except discord.NotFound:
             player.panel_message = None
         except discord.HTTPException as exc:
             log.info("Panel refresh failed: %s", exc)
 
-    @tasks.loop(seconds=15)
+    @tasks.loop(seconds=10)
     async def panel_updater(self) -> None:
         for player in list(self.players.values()):
             try:
@@ -182,6 +190,15 @@ class Stellar(commands.Bot):
         lock = self._connect_locks.setdefault(member.guild.id, asyncio.Lock())
         async with lock:
             voice = member.guild.voice_client
+            if voice and not voice.is_connected():
+                # Left over from a network drop: replace it, but keep the player and queue.
+                self._reconnecting.add(member.guild.id)
+                try:
+                    await voice.disconnect(force=True)
+                    voice = await channel.connect(self_deaf=True)
+                finally:
+                    self._reconnecting.discard(member.guild.id)
+                return voice  # type: ignore[return-value]
             if voice and voice.channel != channel:
                 player = self.players.get(member.guild.id)
                 if player and player.is_active:
@@ -204,24 +221,26 @@ class Stellar(commands.Bot):
             await guild.voice_client.disconnect(force=True)
 
     async def enqueue(self, guild: discord.Guild, member: discord.Member, channel, query: str,
-                      front: bool = False) -> str:
+                      front: bool = False) -> discord.Embed:
         """Shared by /play, /playnext, the search menu and the Add song button."""
         if not is_allowed_query(query):
-            return "Hanya link YouTube (youtube.com / youtu.be) atau kata pencarian yang didukung."
+            return theme.error("Link itu tidak didukung.", "Pakai link YouTube (youtube.com / youtu.be) atau ketik judul lagunya.")
         if not await self.connect_to(member):
-            return "Masuk ke voice channel kamu dulu (Stellar mungkin sedang dipakai di channel lain)."
+            return theme.error("Stellar tidak bisa masuk ke voice channel kamu.",
+                               "Masuk ke voice channel dulu. Kalau Stellar sedang dipakai di channel lain, gabung ke sana.")
         player = self.get_player(guild)
         player.text_channel = channel
         space = MAX_QUEUE - len(player.queue)
         if space <= 0:
-            return f"Antrean penuh (maksimum {MAX_QUEUE} lagu)."
+            return theme.warning(f"Antrean penuh (maksimum {MAX_QUEUE} lagu).", "Hapus beberapa lagu dengan `/remove` atau `/clear`.")
         try:
             playlist, tracks = await extract_tracks(query.strip(), space, member.display_name, member.id)
         except Exception as exc:
             log.info("Extraction failed for %r: %s", query, exc)
-            return f"YouTube tidak dapat memproses permintaan itu.\n-# {str(exc).replace('ERROR: ', '')[:300]}"
+            return theme.error("YouTube tidak dapat memproses permintaan itu.",
+                               "Coba judul atau link lain. Video privat dan berbatas usia tidak bisa diputar.")
         if not tracks:
-            return "Tidak ada lagu yang ditemukan."
+            return theme.warning("Tidak ada lagu yang ditemukan.", "Coba kata kunci lain, misalnya judul + nama artis.")
         if front:
             player.queue.extendleft(reversed(tracks))
         else:
@@ -231,9 +250,9 @@ class Stellar(commands.Bot):
         if playlist or len(tracks) > 1:
             label = discord.utils.escape_markdown(playlist or "playlist")
             note = f" (dibatasi {space} karena antrean maksimum {MAX_QUEUE})" if len(tracks) == space else ""
-            return f"📃 **{len(tracks)} lagu** dari **{label}** ditambahkan{note}."
+            return theme.success(f"**{len(tracks)} lagu** dari *{label}* ditambahkan ke antrean{note}.")
         where = "diputar berikutnya" if front else f"posisi #{len(player.queue)}" if player.current else "diputar"
-        return f"➕ **{name}** · `{fmt_time(tracks[0].duration)}` · {where}"
+        return theme.success(f"**{name}** · `{fmt_time(tracks[0].duration)}` · {where}")
 
     # ---------------------------------------------------------- events
     async def on_ready(self) -> None:
@@ -245,7 +264,8 @@ class Stellar(commands.Bot):
                                     after: discord.VoiceState) -> None:
         guild = member.guild
         if self.user and member.id == self.user.id:
-            if before.channel and not after.channel and guild.id in self.players:
+            if (before.channel and not after.channel and guild.id in self.players
+                    and guild.id not in self._reconnecting):
                 await self.disconnect_player(guild)  # kicked or disconnected manually
             return
         voice = guild.voice_client
@@ -261,12 +281,27 @@ class Stellar(commands.Bot):
     async def on_command_error(self, ctx: commands.Context, error: commands.CommandError) -> None:
         if isinstance(error, commands.CommandNotFound):
             return
-        if isinstance(error, (commands.MissingRequiredArgument, commands.BadArgument, commands.BadLiteralArgument)):
-            await ctx.send(f"Argumen tidak valid. Lihat `{PREFIX}help`.", ephemeral=True)
+        name = ctx.command.qualified_name if ctx.command else ""
+        hint = f"Lihat cara pakainya: `{PREFIX}help{' ' + name if name else ''}`"
+        if isinstance(error, commands.MissingRequiredArgument):
+            await ctx.send(embed=theme.error(f"Bagian **{error.param.name}** belum diisi.", hint), ephemeral=True)
+            return
+        if isinstance(error, commands.BadLiteralArgument):
+            choices = ", ".join(f"`{c}`" for c in error.literals)
+            await ctx.send(embed=theme.error(f"Pilihan **{error.param.name}** tidak dikenal.", f"Gunakan salah satu: {choices}"),
+                           ephemeral=True)
+            return
+        if isinstance(error, commands.BadArgument):
+            await ctx.send(embed=theme.error("Isian perintahnya tidak sesuai format.", hint), ephemeral=True)
+            return
+        if isinstance(error, commands.NoPrivateMessage):
+            await ctx.send(embed=theme.error("Perintah ini hanya bisa dipakai di server."), ephemeral=True)
             return
         if isinstance(error, commands.CheckFailure):
             return  # the check already replied
         log.exception("Command %s failed", ctx.command, exc_info=error)
-        await ctx.send("Terjadi kesalahan saat menjalankan perintah.", ephemeral=True)
+        await ctx.send(embed=theme.error("Ada yang tidak beres saat menjalankan perintah ini.",
+                                         "Coba lagi sebentar lagi. Kalau terus terjadi, laporkan ke admin server."),
+                       ephemeral=True)
 
 

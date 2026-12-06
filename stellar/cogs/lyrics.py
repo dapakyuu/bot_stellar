@@ -6,6 +6,7 @@ from typing import Optional, TYPE_CHECKING
 from discord import app_commands
 from discord.ext import commands
 
+from .. import theme
 from ..checks import playing
 
 if TYPE_CHECKING:
@@ -23,17 +24,19 @@ class Lyrics(commands.Cog):
             return
         player = self.bot.get_player(ctx.guild)
         if not query and not player.current:
-            await ctx.send("Putar lagu dulu, atau beri judul: `/lyrics GHOST Hoshimachi Suisei`.", ephemeral=True)
+            await ctx.send(embed=theme.warning("Belum ada lagu yang diputar.",
+                                               "Putar lagu dulu, atau beri judul: `/lyrics GHOST Hoshimachi Suisei`."),
+                           ephemeral=True)
             return
         if ctx.interaction:
-            await ctx.send("🎤 Membuka panel lirik…", ephemeral=True)
+            await ctx.send(embed=theme.notice("🎤 Membuka panel lirik…"), ephemeral=True)
         await self.bot.open_lyrics(ctx.channel, player, karaoke=False, query=query)
 
     @commands.hybrid_command(name="karaoke", aliases=["k"], description="Panel karaoke: lirik berjalan mengikuti lagu.")
     @playing()
     async def karaoke(self, ctx: commands.Context) -> None:
         if ctx.interaction:
-            await ctx.send("🎙️ Membuka panel karaoke…", ephemeral=True)
+            await ctx.send(embed=theme.notice("🎙️ Membuka panel karaoke…"), ephemeral=True)
         await self.bot.open_lyrics(ctx.channel, self.bot.get_player(ctx.guild), karaoke=True)
 
 
