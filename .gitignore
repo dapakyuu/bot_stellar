@@ -9,3 +9,4 @@ cookies/
 !.env.example
 .claude/
 gemini_metadata.py
+cookies.txt

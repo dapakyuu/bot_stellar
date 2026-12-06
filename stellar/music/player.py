@@ -6,6 +6,7 @@ import logging
 import os
 import random
 import re
+import shlex
 import time
 from collections import deque
 from dataclasses import dataclass
@@ -85,6 +86,7 @@ class Track:
     captions: Optional[dict] = None   # uploader subtitles {lang: json3 url}, for lyrics
     stream_url: str = ""
     stream_expires: float = 0.0
+    stream_headers: str = ""  # ffmpeg -headers value from yt-dlp
 
 
 _YT_ID = re.compile(r"^[\w-]{11}$")
@@ -164,6 +166,9 @@ async def resolve_stream(track: Track) -> str:
     # The video's own language first: other subtitle tracks are usually translations.
     track.captions = dict(sorted(captions.items(), key=lambda kv: kv[0].split("-")[0] != original))
     track.stream_url = data["url"]
+    # The stream URL only works with the headers yt-dlp used (User-Agent of the
+    # chosen client); without them YouTube answers 403.
+    track.stream_headers = "".join(f"{k}: {v}\r\n" for k, v in (data.get("http_headers") or {}).items())
     track.stream_expires = time.time() + STREAM_TTL
     return track.stream_url
 
@@ -287,6 +292,8 @@ class GuildPlayer:
             return False
         chain, speed = FILTERS.get(self.filter, FILTERS["off"])
         before = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5"
+        if track.stream_headers:
+            before += f" -headers {shlex.quote(track.stream_headers)}"
         if seek > 0:
             before += f" -ss {seek:.2f}"
         options = "-vn" + (f' -af "{chain}"' if chain else "")
