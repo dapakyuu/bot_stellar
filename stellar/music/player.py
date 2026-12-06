@@ -148,11 +148,14 @@ async def resolve_stream(track: Track) -> str:
 
     def run():
         with yt_dlp.YoutubeDL(ytdl_options(noplaylist=True)) as ydl:
-            return ydl.extract_info(track.url, download=False)
+            info = ydl.extract_info(track.url, download=False)
+            if info.get("entries"):
+                info = next(e for e in info["entries"] if e)
+            # Cookies (from YTDL_COOKIES) are not in http_headers; ffmpeg needs them too.
+            info["_cookie_header"] = ydl.cookiejar.get_cookie_header(info["url"])
+            return info
 
     data = await asyncio.to_thread(run)
-    if data.get("entries"):
-        data = next(e for e in data["entries"] if e)
     track.title = data.get("title") or track.title
     track.duration = int(data["duration"]) if data.get("duration") else track.duration
     track.uploader = data.get("uploader") or data.get("channel") or track.uploader
@@ -168,7 +171,11 @@ async def resolve_stream(track: Track) -> str:
     track.stream_url = data["url"]
     # The stream URL only works with the headers yt-dlp used (User-Agent of the
     # chosen client); without them YouTube answers 403.
-    track.stream_headers = "".join(f"{k}: {v}\r\n" for k, v in (data.get("http_headers") or {}).items())
+    headers = dict(data.get("http_headers") or {})
+    if data.get("_cookie_header"):
+        headers["Cookie"] = data["_cookie_header"]
+    track.stream_headers = "".join(f"{k}: {v}\r\n" for k, v in headers.items())
+    log.info("Stream headers for %s: %s", track.video_id or track.url, ", ".join(headers))
     track.stream_expires = time.time() + STREAM_TTL
     return track.stream_url
 
