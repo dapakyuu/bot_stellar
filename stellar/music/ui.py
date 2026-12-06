@@ -12,11 +12,11 @@ from typing import TYPE_CHECKING, Optional
 import discord
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
-from lyrics import clean_search_title
-from music import FILTER_LABELS, LOOP_LABELS, GuildPlayer, LoopMode, Track, fmt_time
+from ..lyrics.matching import clean_search_title
+from .player import FILTER_LABELS, LOOP_LABELS, GuildPlayer, LoopMode, Track, fmt_time
 
 if TYPE_CHECKING:
-    from bot import Stellar
+    from ..bot import Stellar
 
 CARD_W, CARD_H = 1200, 420
 COVER = 340

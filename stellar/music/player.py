@@ -80,6 +80,8 @@ class Track:
     video_id: Optional[str] = None
     requester: str = ""
     requester_id: int = 0
+    song: str = ""      # YouTube Music metadata, used by lyric Smart Search
+    artist: str = ""
     stream_url: str = ""
     stream_expires: float = 0.0
 
@@ -153,6 +155,8 @@ async def resolve_stream(track: Track) -> str:
     track.uploader = data.get("uploader") or data.get("channel") or track.uploader
     track.thumbnail = data.get("thumbnail") or track.thumbnail
     track.video_id = data.get("id") if _YT_ID.match(str(data.get("id") or "")) else track.video_id
+    track.song = data.get("track") or track.song
+    track.artist = data.get("artist") or data.get("creator") or track.artist
     track.stream_url = data["url"]
     track.stream_expires = time.time() + STREAM_TTL
     return track.stream_url

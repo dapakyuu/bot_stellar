@@ -7,7 +7,7 @@ Bot Discord musik dan karaoke. Memutar lagu dan playlist YouTube, punya media pl
 - **Musik YouTube**: judul, URL video, URL playlist (dimuat dalam hitungan detik), pencarian 10 hasil, autoplay lagu terkait dari YouTube Mix.
 - **Media player**: kartu gambar dengan cover, warna aksen dari cover, progress bar yang diperbarui berkala, dan tombol ⏮ ⏯ ⏭ ⏹ 🔀 🔁 🔉 🔊 ♾ 🎤 📜 ➕ serta pilihan filter audio. Tombol tetap berfungsi setelah bot restart.
 - **Kontrol lengkap**: seek, maju/mundur, replay, previous, loop lagu/antrean, volume 0–150%, filter (bass boost, nightcore, vaporwave, 8D, karaoke/kurangi vokal), atur antrean (remove, move, shuffle, clear, skipto).
-- **Lirik & karaoke** (sama dengan extension Stellar): Smart Search LRCLIB → MusicBrainz → SimpMusic, cari manual, cari via Video ID SimpMusic, pilih hasil (tanda SYNC), karaoke ON/OFF, offset ±0.5 detik, romaji di bawah baris Jepang, lirik plain dan instrumental, otomatis mencari ulang saat lagu berganti.
+- **Lirik & karaoke** (fitur extension Stellar + sumber tambahan): Smart Search ke [syncedlyrics](https://github.com/moehmeni/syncedlyrics) (Musixmatch, NetEase, Megalobiz, Genius) dan LRCLIB, lalu MusicBrainz dan SimpMusic. Hasil diurutkan dengan sumber prioritas (⭐) di atas dan persentase kecocokan judul, artis, dan durasi. Juga ada cari manual, cari via Video ID SimpMusic, pilih hasil (tanda SYNC), karaoke ON/OFF, offset ±0.5 detik, romaji di bawah baris Jepang, lirik plain dan instrumental, otomatis mencari ulang saat lagu berganti.
 - Keluar otomatis saat tidak ada aktivitas atau voice channel kosong.
 
 ## Perintah
@@ -27,6 +27,24 @@ Bot Discord musik dan karaoke. Memutar lagu dan playlist YouTube, punya media pl
 | `karaoke` | Panel karaoke yang berjalan mengikuti lagu |
 | `help` | Daftar perintah |
 
+## Struktur proyek
+
+```
+main.py                    entry point
+stellar/
+  bot.py                   kelas bot: player per server, media player, panel lirik, voice
+  config.py · checks.py    pengaturan .env dan pengecekan perintah
+  cogs/                    perintah (slash + st.): playback, queue, lyrics, general
+  music/                   player.py (YouTube, antrean, filter) · ui.py (kartu dan tombol)
+  lyrics/                  client.py (Smart Search) · matching.py (pembersihan judul, skor)
+                           models.py · ui.py (panel karaoke)
+    sources/               lrclib · synced (syncedlyrics) · musicbrainz · simpmusic
+```
+
+Perintah baru cukup ditambahkan ke salah satu cog sebagai `@commands.hybrid_command`, maka otomatis tersedia sebagai `/perintah` dan `st.perintah`.
+
+> **SimpMusic:** API resminya menolak semua klien selain aplikasi SimpMusic (`403 This API is only available to SimpMusic clients`), jadi sumber ini hampir selalu kosong dan hanya dipakai sebagai cadangan terakhir.
+
 ## Persiapan Discord
 
 1. Di [Discord Developer Portal](https://discord.com/developers/applications), buat **Application** → **Bot**, salin tokennya.
@@ -41,7 +59,7 @@ Butuh Python 3.11+ dan [FFmpeg](https://ffmpeg.org/download.html) di PATH.
 cp .env.example .env      # isi DISCORD_TOKEN
 python -m venv .venv
 pip install -r requirements.txt
-python bot.py
+python main.py
 ```
 
 Isi `DISCORD_GUILD_ID` dengan ID server uji supaya slash command langsung muncul.

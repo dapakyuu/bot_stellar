@@ -7,3 +7,4 @@ aiohttp>=3.10,<4
 pykakasi>=2.3,<3
 python-dotenv>=1.0,<2
 Pillow>=10.1
+syncedlyrics>=1.0.1

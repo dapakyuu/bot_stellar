@@ -1,0 +1,116 @@
+"""Lyric data types, LRC parsing and romaji."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from pykakasi import kakasi
+
+# Sources shown first in the result dropdown (the user's priority).
+UNVERIFIED_SOURCES = ("Musixmatch", "NetEase", "Megalobiz", "Genius")  # via syncedlyrics
+PRIMARY_SOURCES = ("LRCLIB",) + UNVERIFIED_SOURCES
+
+
+class LyricsError(Exception):
+    pass
+
+
+@dataclass
+class LyricResult:
+    track_name: str
+    artist_name: str = ""
+    album_name: str = ""
+    duration: float = 0
+    instrumental: bool = False
+    plain: str = ""
+    synced: str = ""
+    source: str = "LRCLIB"
+    score: float = 0.0          # match confidence against the playing song, 0-100
+
+    @property
+    def has_synced(self) -> bool:
+        return bool(self.synced.strip())
+
+    @property
+    def primary(self) -> bool:
+        return self.source in PRIMARY_SOURCES
+
+    def key(self) -> str:
+        """Same song from the same source; album releases with identical lyrics collapse."""
+        text = re.sub(r"\W+", "", f"{self.track_name}|{self.artist_name}".casefold())
+        kind = "s" if self.has_synced else "i" if self.instrumental else "p"
+        return f"{self.source}|{text}|{round(self.duration / 3)}|{kind}"
+
+
+@dataclass
+class LyricLine:
+    time: float
+    text: str
+    romaji: str = ""
+
+
+def merge_unique(target: list[LyricResult], results: list[LyricResult]) -> None:
+    keys = {item.key(): i for i, item in enumerate(target)}
+    for item in results:
+        i = keys.get(item.key())
+        if i is None:
+            keys[item.key()] = len(target)
+            target.append(item)
+        elif len(item.synced) > len(target[i].synced):
+            target[i] = item  # keep the fuller copy
+
+
+def num(value) -> float:
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+# ---------------------------------------------------------------- romaji
+
+_kakasi = kakasi()
+_JAPANESE = re.compile(r"[぀-ヿ㐀-鿿ｦ-ﾟ]")
+
+
+def romanize(text: str) -> str:
+    """Hepburn romaji (spaced, like kuroshiro's spaced mode) for Japanese lines only."""
+    if not text or not _JAPANESE.search(text):
+        return ""
+    parts = [item["hepburn"].strip() for item in _kakasi.convert(text)]
+    return re.sub(r"\s+", " ", " ".join(p for p in parts if p)).strip()
+
+
+# ---------------------------------------------------------------- LRC
+
+_LRC_TAG = re.compile(r"\[(\d{1,2}):(\d{2})(?::(\d{2}))?(?:[.:](\d{1,3}))?\]")
+
+
+def parse_lrc(lrc: str) -> list[LyricLine]:
+    result: list[LyricLine] = []
+    for line in (lrc or "").splitlines():
+        if not line.strip():
+            continue
+        matches = list(_LRC_TAG.finditer(line))
+        if not matches:
+            continue
+        text = re.sub(r"\[[^\]]+\]", "", line)
+        text = re.sub(r"<\d{1,2}:\d{2}(?:[.:]\d{1,3})?>", "", text).strip()  # word-level tags
+        for m in matches:
+            if m.group(3) is not None:
+                hours, minutes, seconds = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            else:
+                hours, minutes, seconds = 0, int(m.group(1)), int(m.group(2))
+            fraction = 0.0
+            if m.group(4) is not None:
+                frac = m.group(4)
+                fraction = int(frac) / (10 ** len(frac))
+            result.append(LyricLine(hours * 3600 + minutes * 60 + seconds + fraction, text))
+    result.sort(key=lambda item: item.time)
+    return result
+
+
+def lrc_length(lrc: str) -> float:
+    """Time of the last synced line, a lower bound for the song length."""
+    lines = parse_lrc(lrc)
+    return lines[-1].time if lines else 0.0

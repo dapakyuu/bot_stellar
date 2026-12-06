@@ -12,7 +12,8 @@ COPY --from=deno /deno /usr/local/bin/deno
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -U -r requirements.txt
-COPY bot.py music.py lyrics.py lyrics_ui.py ui.py ./
+COPY main.py ./
+COPY stellar ./stellar
 
 ENV PYTHONUNBUFFERED=1
-CMD ["python", "bot.py"]
+CMD ["python", "main.py"]

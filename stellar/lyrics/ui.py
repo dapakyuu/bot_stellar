@@ -16,13 +16,15 @@ from typing import TYPE_CHECKING, Optional
 import discord
 from discord.utils import escape_markdown
 
-from lyrics import LyricLine, LyricResult, LyricsClient, LyricsError, best_index, parse_lrc, romanize
-from music import GuildPlayer, fmt_time
+from ..music.player import GuildPlayer, fmt_time
+from .client import LyricsClient
+from .matching import best_index
+from .models import LyricLine, LyricResult, LyricsError, parse_lrc, romanize
 
 if TYPE_CHECKING:
-    from bot import Stellar
+    from ..bot import Stellar
 
-log = logging.getLogger("stellar.lyrics_ui")
+log = logging.getLogger("stellar.lyrics.ui")
 
 OFFSET_STEP = 0.5
 PAGE_CHARS = 3600
@@ -130,7 +132,8 @@ class LyricsPanel:
         self.status = f"🔎 Smart Search: {track.title}"
         await self.render(force=True)
         try:
-            results = await self.client.smart_search(track.title)
+            results = await self.client.smart_search(track.title, track.uploader, track.duration,
+                                                     track.video_id, track.song, track.artist)
         except LyricsError as exc:
             results, self.status = [], f"Pencarian gagal: {exc}"
         self._set_results(results, best_index(results, track.duration))
@@ -142,10 +145,10 @@ class LyricsPanel:
         self.status = f"🔎 Mencari: {query}"
         await self.render(force=True)
         try:
-            results = await self.client.lrclib(query) or await self.client.smart_search(query)
+            duration = self.player.current.duration if self.player.current else None
+            results = await self.client.search(query, duration)
         except LyricsError as exc:
             results, self.status = [], f"Pencarian gagal: {exc}"
-        duration = self.player.current.duration if self.player.current else None
         self._set_results(results, best_index(results, duration))
         if not results:
             self.status = f"Lirik tidak ditemukan untuk \"{query}\"."
@@ -373,8 +376,10 @@ class ResultSelect(discord.ui.Select):
             if item.album_name:
                 detail += f" [{item.album_name}]"
             tags = " · ".join(t for t in ("SYNC" if item.has_synced else "", item.source,
-                                          fmt_time(item.duration) if item.duration else "") if t)
-            options.append(discord.SelectOption(label=(item.track_name or "Unknown")[:100], value=str(i),
+                                          fmt_time(item.duration) if item.duration else "",
+                                          f"cocok {round(item.score)}%") if t)
+            label = ("⭐ " if item.primary else "") + (item.track_name or "Unknown")
+            options.append(discord.SelectOption(label=label[:100], value=str(i),
                                                 description=f"{detail} · {tags}"[:100],
                                                 default=i == panel.index))
         super().__init__(placeholder="Pilih hasil lirik…", options=options, row=0)
