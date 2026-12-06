@@ -3,8 +3,19 @@ services:
     build: .
     container_name: stellar-discord-bot
     restart: unless-stopped
-    env_file: .env
+    # Values come from the .env next to this file or from Hostinger Docker
+    # Manager's environment form; both work.
     environment:
+      DISCORD_TOKEN: ${DISCORD_TOKEN:?DISCORD_TOKEN belum diisi}
+      DISCORD_GUILD_ID: ${DISCORD_GUILD_ID:-}
+      COMMAND_PREFIX: ${COMMAND_PREFIX:-st.}
+      MAX_QUEUE_SIZE: ${MAX_QUEUE_SIZE:-200}
+      DEFAULT_VOLUME: ${DEFAULT_VOLUME:-80}
+      IDLE_TIMEOUT: ${IDLE_TIMEOUT:-300}
+      ALONE_TIMEOUT: ${ALONE_TIMEOUT:-120}
+      YTDL_COOKIES: ${YTDL_COOKIES:-}
+      GENIUS_ACCESS_TOKEN: ${GENIUS_ACCESS_TOKEN:-}
+      BETTERLYRICS_API_KEY: ${BETTERLYRICS_API_KEY:-}
       POT_PROVIDER_URL: http://bgutil-provider:4416
     volumes:
       # Optional: put cookies.txt here and set YTDL_COOKIES=/app/cookies/cookies.txt
