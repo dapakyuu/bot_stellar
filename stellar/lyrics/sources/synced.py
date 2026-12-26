@@ -2,7 +2,8 @@
 
 Each provider is queried separately so every one becomes its own entry in
 the result dropdown. The library is blocking, so calls run in threads. Its
-own LRCLIB provider is skipped because LRCLIB is queried directly.
+own LRCLIB provider is skipped because LRCLIB is queried directly, and Megalobiz
+because its scraper no longer works (see sources/megalobiz.py).
 Providers return lyrics without song metadata, so the entry carries the
 search title and artist.
 """
@@ -26,8 +27,8 @@ def _providers():
     """Created once: each instance adds a log handler and Musixmatch caches its token."""
     if not _cache:
         # Genius is left out: it is queried through LyricsGenius (sources/genius.py).
-        from syncedlyrics.providers import Megalobiz, Musixmatch, NetEase
-        _cache.extend([Musixmatch(), NetEase(), Megalobiz()])
+        from syncedlyrics.providers import Musixmatch, NetEase
+        _cache.extend([Musixmatch(), NetEase()])
     return _cache
 
 

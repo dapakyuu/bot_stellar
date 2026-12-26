@@ -15,7 +15,7 @@ import aiohttp
 
 from .matching import Query, clean_search_title, guess_queries, rank
 from .models import LyricResult, LyricsError, merge_unique
-from .sources import betterlyrics, captions, genius, lrclib, synced, ytmusic
+from .sources import betterlyrics, captions, genius, lrclib, megalobiz, synced, ytmusic
 from .sources.musicbrainz import MusicBrainz
 
 log = logging.getLogger("stellar.lyrics")
@@ -29,7 +29,7 @@ SMART_TIMEOUT = 15        # slow sources that miss this are left out of Smart Se
 SOURCES = {
     "all": "Semua sumber",
     "lrclib": "LRCLIB",
-    "synced": "syncedlyrics (Musixmatch, NetEase, Megalobiz)",
+    "synced": "Musixmatch, NetEase, Megalobiz",
     "betterlyrics": "Better Lyrics (+ Kugou)",
     "ytmusic": "YouTube Music",
     "genius": "Genius",
@@ -105,11 +105,13 @@ class LyricsClient:
                 jobs.append(_safe("LRCLIB search", lrclib.search(s, q.text)))
             return jobs
         if source == "synced":
-            jobs = [_safe("syncedlyrics", synced.search(best.title, best.artist, duration))]
+            jobs = [_safe("syncedlyrics", synced.search(best.title, best.artist, duration)),
+                    _safe("Megalobiz", megalobiz.search(s, best.title, best.artist, duration))]
             if best.artist:
                 # The artist is often guessed from the channel name; providers then miss
                 # a song they find by title alone.
                 jobs.append(_safe("syncedlyrics title", synced.search(best.title, "", duration)))
+                jobs.append(_safe("Megalobiz title", megalobiz.search(s, best.title, "", duration)))
             return jobs
         if source == "betterlyrics":
             return [_safe("Better Lyrics", betterlyrics.ttml(s, best.title, best.artist, "", duration)),

@@ -310,8 +310,10 @@ class LyricsView(discord.ui.LayoutView):
             meta = [item.artist_name or "?", item.source, kind]
             if item.album_name:
                 meta.append(item.album_name)
+            link = f" · [Buka sumber](<{item.url}>)" if item.url else ""
             container.add_item(discord.ui.TextDisplay(
-                f"### 🎤 {_esc(item.track_name or 'Tanpa judul')[:120]}\n-# " + " · ".join(_esc(m) for m in meta)[:200]))
+                f"### 🎤 {_esc(item.track_name or 'Tanpa judul')[:120]}\n-# "
+                + " · ".join(_esc(m) for m in meta)[:200] + link))
         else:
             container.add_item(discord.ui.TextDisplay("### 🎤 Lirik Stellar"))
         container.add_item(discord.ui.Separator())

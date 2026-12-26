@@ -9,7 +9,7 @@ import cutlet
 # Sources shown first in the result dropdown (the user's priority).
 # Sources that return lyrics without their own song metadata: the name shown is
 # our search query, so only the lyric length can be checked against the song.
-UNVERIFIED_SOURCES = ("Musixmatch", "NetEase", "Megalobiz", "Better Lyrics", "Kugou")
+UNVERIFIED_SOURCES = ("Musixmatch", "NetEase", "Better Lyrics", "Kugou")
 # Given a small priority bonus when scores tie (syncedlyrics and LRCLIB).
 PRIMARY_SOURCES = ("LRCLIB", "Musixmatch", "NetEase", "Megalobiz")
 
@@ -28,6 +28,7 @@ class LyricResult:
     plain: str = ""
     synced: str = ""
     source: str = "LRCLIB"
+    url: str = ""               # page to link back to, when the source asks for it
     score: float = 0.0          # match confidence against the playing song, 0-100
 
     @property
