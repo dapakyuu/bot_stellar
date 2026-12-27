@@ -32,8 +32,16 @@ Bot Discord musik dan karaoke. Memutar lagu dan playlist YouTube atau Spotify, m
 | `lyrics [judul]` | Panel lirik + romaji (lagu saat ini atau cari judul) |
 | `karaoke` | Panel karaoke yang berjalan mengikuti lagu |
 | `manga read <judul>` · `manhwa <judul>` · `manhua <judul>` | Cari dan baca komik |
+| `manga nhentai <kueri>` | Cari judul galeri lewat Enma atau buka langsung dari kode maupun tautan di kanal 18+. |
+| `manga kode <kode>` | Buka galeri nHentai dari kode angka, misalnya `706958`, di kanal 18+. |
+| `manga search <comick / comix> <judul>` | Cari judul di sumber alternatif dan buka tautan baca. |
 | `manga continue` · `manga follow [judul]` | Lanjut baca, ikuti chapter baru |
 | `help` | Daftar perintah |
+
+Untuk mengaktifkan perintah nHentai di instalasi Docker, jalankan `docker compose up -d --build stellar`. Untuk instalasi lokal, pasang `requirements.txt` di virtual environment bot.
+
+Saat MangaDex tidak menemukan judul atau chapter Indonesia/Inggris, bot menawarkan pencarian Comick dan Comix. Untuk Comix, jalankan [itznan/comixapi](https://github.com/itznan/comixapi) dan isi `COMIX_API_URL` dengan alamat instance yang bisa dijangkau bot. Comick menggunakan API publik.
+
 
 ## Struktur proyek
 

@@ -77,6 +77,9 @@ CATEGORIES = {
     "manga": ("📚", "Manga & Manhwa", "Baca manga, manhwa, dan manhua di Discord", [
         ("manga read", "<judul>", "Cari semua jenis komik di MangaDex, pilih chapter, lalu baca dengan tombol.",
          "kage no jitsuryokusha"),
+        ("manga nhentai", "<kueri>", "Cari galeri lewat Enma di kanal teks 18+. Hasil dibuka di nHentai.", ""),
+        ("manga kode", "<kode>", "Buka galeri nHentai lewat kode angka di kanal 18+.", "706958"),
+        ("manga search", "<comick / comix> <judul>", "Cari komik di sumber lain dan buka tautan baca.", "comick One Piece"),
         ("manhwa", "<judul>", "Cari dan baca manhwa (Korea) saja.", "the beginning after the end"),
         ("manhua", "<judul>", "Cari dan baca manhua (Tiongkok) saja.", "tales of demons and gods"),
         ("manga continue", "", "Lanjutkan dari halaman terakhir yang kamu baca.", ""),

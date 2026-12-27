@@ -1,24 +1,32 @@
 """Baca manga, manhwa, dan manhua. Every command works as /name and st.name."""
 from __future__ import annotations
 
+import asyncio
 import logging
+import re
 from collections import defaultdict
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Literal, Optional
 
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
 from .. import theme
+from ..checks import age_restricted
+from ..http import ServiceError
+from ..manga.catalogues import Catalogues, SOURCES
 from ..manga.mangadex import Chapter, Manga, MangaDex, MangaError, lang_name
 from ..manga.store import Follow, MangaStore
 from ..manga.ui import RETRY, PickView, ReaderView, TitleView, find_chapter, short
 
 if TYPE_CHECKING:
+    from enma import Enma
+
     from ..bot import Stellar
 
 log = logging.getLogger("stellar.manga")
 UUID = r"[0-9a-f-]{36}"
+GALLERY = re.compile(r"(?:https://(?:www\.)?nhentai\.net/g/)?([0-9]{1,12})/?", re.I)
 
 
 def _same(a: Chapter, b: Chapter) -> bool:
@@ -57,6 +65,9 @@ class MangaCog(commands.Cog):
         self.bot = bot
         assert bot.session
         self.api = MangaDex(bot.session)
+        self.catalogues = Catalogues(bot.session)
+        self.enma: Optional[Enma] = None
+        self.nhentai_request: asyncio.Task | None = None
         self.store = MangaStore()
 
     async def cog_load(self) -> None:
@@ -76,8 +87,11 @@ class MangaCog(commands.Cog):
             await ctx.send(embed=theme.error(str(exc), RETRY), ephemeral=True)
             return
         if not found:
-            await ctx.send(embed=theme.warning(f"{(kind or 'komik').capitalize()} itu tidak ditemukan.",
-                                               "Coba judul bahasa Inggris atau judul aslinya."), ephemeral=True)
+            view = theme.TimeoutLayout(owner_id=ctx.author.id)
+            view.add_item(discord.ui.Container(
+                discord.ui.TextDisplay("Judul tidak ditemukan di MangaDex. Coba cari di sumber lain."),
+                self.source_buttons(title, kind), accent_colour=theme.WARNING))
+            view.message = await ctx.send(view=view)
             return
         rows = []
         for n, manga in enumerate(found, 1):
@@ -99,6 +113,108 @@ class MangaCog(commands.Cog):
     @app_commands.describe(judul="Judul yang dicari")
     async def manga_read(self, ctx: commands.Context, *, judul: str) -> None:
         await self._search(ctx, judul)
+
+    def source_buttons(self, title: str, kind: str | None = None) -> discord.ui.ActionRow:
+        row = discord.ui.ActionRow()
+        for source, name in SOURCES.items():
+            button = discord.ui.Button(label=f"Cari di {name}")
+
+            async def lookup(interaction: discord.Interaction, selected: str = source) -> None:
+                await interaction.response.defer(ephemeral=True, thinking=True)
+                await interaction.followup.send(
+                    view=await self.catalogue_result(selected, title, interaction.channel, kind), ephemeral=True)
+
+            button.callback = lookup
+            row.add_item(button)
+        return row
+
+    async def catalogue_result(self, source: str, title: str, channel, kind: str | None = None):
+        try:
+            rows = await self.catalogues.search(source, title, age_restricted(channel), kind)
+        except ServiceError as exc:
+            return theme.card(str(exc), theme.ERROR)
+        if not rows:
+            return theme.card(f"Judul tidak ditemukan di {SOURCES[source]}.", theme.WARNING)
+        links = "\n".join(f"- [{short(name, 120)}]({url})" for name, url in rows[:10])
+        return theme.card(f"### {SOURCES[source]}\n{links}")
+
+    @manga.command(name="search", description="Cari komik di Comick atau Comix.")
+    async def manga_search(self, ctx: commands.Context, sumber: Literal["comick", "comix"], *, judul: str) -> None:
+        await ctx.defer(ephemeral=True)
+        await ctx.send(view=await self.catalogue_result(sumber, judul, ctx.channel), ephemeral=True)
+
+    @manga.command(name="nhentai", description="Cari galeri nHentai lewat Enma di kanal 18+.")
+    @app_commands.describe(kueri="Judul, kode galeri (mis. 706958), atau tautan nHentai")
+    async def manga_nhentai(self, ctx: commands.Context, *, kueri: str) -> None:
+        await self._send_nhentai(ctx, kueri)
+
+    @manga.command(name="kode", description="Buka galeri nHentai dengan kode angka di kanal 18+.")
+    async def manga_code(self, ctx: commands.Context, kode: commands.Range[int, 1, 999999999999]) -> None:
+        await self._send_nhentai(ctx, str(kode))
+
+    async def _send_nhentai(self, ctx: commands.Context, query: str) -> None:
+        if not age_restricted(ctx.channel):
+            await ctx.send("Gunakan perintah ini di kanal teks 18+.", ephemeral=True)
+            return
+
+        query = query.strip()
+        if not query or len(query) > 200:
+            await ctx.send("Masukkan judul, kode galeri, atau tautan hingga 200 karakter.", ephemeral=True)
+            return
+        if match := GALLERY.fullmatch(query):
+            code = int(match[1])
+            if not code:
+                await ctx.send("Kode galeri harus lebih besar dari nol.", ephemeral=True)
+                return
+            await ctx.send(
+                view=theme.card(f"[Buka galeri nHentai {code}](https://nhentai.net/g/{code}/)"), ephemeral=True)
+            return
+
+        await ctx.defer(ephemeral=True)
+        if self.nhentai_request and not self.nhentai_request.done():
+            await ctx.send("Pencarian nHentai sedang berjalan. Coba lagi sebentar.", ephemeral=True)
+            return
+
+        request = asyncio.create_task(self._lookup_nhentai(query))
+        self.nhentai_request = request
+        done, _ = await asyncio.wait({request}, timeout=15)
+        if not done:
+            await ctx.send("nHentai tidak merespons dalam 15 detik. Coba lagi nanti.", ephemeral=True)
+            return
+        rows = request.result()
+        if isinstance(rows, str):
+            await ctx.send(rows, ephemeral=True)
+            return
+
+        if not rows:
+            await ctx.send("Galeri nHentai tidak ditemukan.", ephemeral=True)
+            return
+
+        links = "\n".join(
+            f"`{code}` [{short(title, 120)}](https://nhentai.net/g/{code}/)"
+            for code, title in rows
+        )
+        await ctx.send(view=theme.card(f"### Hasil nHentai\n{links}"), ephemeral=True)
+
+    async def _lookup_nhentai(self, query: str) -> list[tuple[str, str]] | str:
+        try:
+            return await asyncio.to_thread(self._nhentai_results, query)
+        except ImportError:
+            return "Enma belum terpasang di lingkungan bot."
+        except Exception as exc:
+            log.warning("Enma nHentai lookup failed (%s)", type(exc).__name__)
+            return "nHentai gagal memuat hasil. Coba lagi nanti."
+
+    def _nhentai_results(self, query: str) -> list[tuple[str, str]]:
+        if self.enma is None:
+            from enma import Enma, Sources
+
+            self.enma = Enma()
+            self.enma.source_manager.set_source(Sources.NHENTAI)
+
+        results = self.enma.search(query=query, page=1)
+        return [(str(item.id), item.title or "Tanpa judul") for item in results.results[:10]
+                if re.fullmatch(r"[0-9]{1,12}", str(item.id))]
 
     @commands.hybrid_command(name="manhwa", description="Cari dan baca manhwa (Korea).")
     @app_commands.describe(judul="Judul yang dicari")

@@ -15,3 +15,4 @@ Pillow>=10.1
 syncedlyrics>=1.0.1
 ytmusicapi>=1.8
 lyricsgenius>=3.0
+enma==2.4.4

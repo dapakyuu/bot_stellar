@@ -10,6 +10,13 @@ from discord.ext import commands
 from .theme import error
 
 
+def age_restricted(channel: object) -> bool:
+    return isinstance(channel, (discord.TextChannel, discord.Thread)) and channel.is_nsfw()
+
+
+def age_restricted(channel: object) -> bool:
+    return isinstance(channel, (discord.TextChannel, discord.Thread)) and channel.is_nsfw()
+
 async def _reply(ctx: commands.Context, text: str, hint: str | None = None) -> None:
     await ctx.send(embed=error(text, hint), ephemeral=True)
 

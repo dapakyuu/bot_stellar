@@ -16,6 +16,7 @@ services:
       YTDL_COOKIES: ${YTDL_COOKIES:-}
       GENIUS_ACCESS_TOKEN: ${GENIUS_ACCESS_TOKEN:-}
       BETTERLYRICS_API_KEY: ${BETTERLYRICS_API_KEY:-}
+      COMIX_API_URL: ${COMIX_API_URL:-}
       POT_PROVIDER_URL: http://bgutil-provider:4416
     volumes:
       # Optional: put cookies.txt here and set YTDL_COOKIES=/app/cookies/cookies.txt

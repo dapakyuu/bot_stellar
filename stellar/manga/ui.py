@@ -167,9 +167,10 @@ class TitleView(Screen):
         if chapters:
             self._add_reading(box, chapters)
         else:
-            hint = "Baca lewat tautan resmi di bawah." if manga.official else "Coba judul lain."
+            hint = "Baca lewat tautan resmi atau cari di sumber lain." if manga.official else "Cari di sumber lain."
             box.add_item(discord.ui.TextDisplay(
                 f"⚠️ Belum ada chapter Indonesia atau Inggris yang bisa dibaca di MangaDex.\n-# 💡 {hint}"))
+            box.add_item(self.cog.source_buttons(manga.title, manga.kind if manga.kind in ("manga", "manhwa", "manhua") else None))
         follow = discord.ui.Button(label="Berhenti Ikuti" if self.following else "Ikuti",
                                    emoji="🔕" if self.following else "🔔")
         follow.callback = self.action(self._toggle_follow)
