@@ -52,6 +52,22 @@ class AniList:
             """, start=start - 1, end=end, id=media_id)
         return [row for row in data["Page"]["airingSchedules"] if visible(row.get("media") or {}, adult)]
 
+    async def ranked(self, kind: str, adult: bool | None) -> list[dict]:
+        data = await self.query(
+            "query($kind:MediaType!, $adult:Boolean) { Page(page:1, perPage:12) {"
+            f" media(type:$kind, isAdult:$adult, sort:SCORE_DESC) {{ {MEDIA} }}"
+            "} }", kind=kind, adult=adult)
+        return [item for item in data["Page"]["media"] if visible(item, adult is not False)]
+
+    async def recommendations(self, media_id: int, adult: bool) -> list[dict]:
+        data = await self.query("""
+            query($id:Int!) { Media(id:$id) { recommendations(page:1, perPage:20, sort:RATING_DESC) {
+                nodes { mediaRecommendation { id type isAdult title { english romaji } averageScore } }
+            } } }
+            """, id=media_id)
+        return [item for row in data["Media"]["recommendations"]["nodes"]
+                if (item := row.get("mediaRecommendation")) and visible(item, adult)]
+
     async def pool(self, page: int, kind: str) -> list[dict]:
         data = await self.query("""
             query($page:Int!, $kind:MediaType!) {

@@ -20,6 +20,7 @@ from .. import theme
 from ..anime.anilist import AniList, title, visible
 from ..anime.animethemes import AnimeThemes
 from ..anime.store import AnimeStore
+from ..anime.trace import Trace
 from ..checks import age_restricted
 from ..http import ServiceError
 from ..manga.ui import short
@@ -45,6 +46,10 @@ def media_link(media: dict) -> str:
     return f"[{short(title(media), 120)}](https://anilist.co/{kind}/{media['id']})"
 
 
+def catalogue_card(heading: str, rows: list[dict]):
+    lines = [f"{i}. {media_link(media)} · {media.get('averageScore') or '–'}/100"
+             for i, media in enumerate(rows[:12], 1)]
+    return theme.card(f"### {heading}\n" + ("\n".join(lines) or "Tidak ada hasil."))
 
 
 def image_card(text: str, url: str | None):
@@ -68,6 +73,7 @@ class AnimeCog(commands.Cog):
         self.bot = bot
         self.api = AniList(bot.session)
         self.themes = AnimeThemes(bot.session)
+        self.trace = Trace(bot.session)
         self.store = AnimeStore()
         self.rounds: dict[int, QuizRound | None] = {}
 
@@ -208,6 +214,42 @@ class AnimeCog(commands.Cog):
     @check_reminders.before_loop
     async def wait_ready(self) -> None:
         await self.bot.wait_until_ready()
+
+    @commands.hybrid_command(description="Cari asal adegan dari gambar anime.")
+    async def sauce(self, ctx: commands.Context, gambar: discord.Attachment) -> None:
+        await ctx.defer(ephemeral=True)
+        rows = await self.trace.search(gambar)
+        adult = age_restricted(ctx.channel)
+        found = next((row for row in rows if isinstance(row.get("anilist"), dict)
+                      and visible(row["anilist"], adult)), None)
+        if not found:
+            await ctx.send(embed=theme.warning("Adegan tidak ditemukan untuk kanal ini."), ephemeral=True)
+            return
+        seconds = max(0, int(found.get("from") or 0))
+        position = f"{seconds // 60}:{seconds % 60:02}"
+        similarity = float(found.get("similarity") or 0)
+        await ctx.send(view=theme.card(
+            f"### {media_link(found['anilist'])}\nEpisode {found.get('episode') or '–'} · {position}"
+            f" · Kemiripan {similarity:.0%}"), ephemeral=True)
+
+    @commands.hybrid_command(description="Cari rekomendasi anime atau manga terkait dari AniList.")
+    async def rekomendasi(self, ctx: commands.Context, jenis: Kind, *, judul: str) -> None:
+        await ctx.defer()
+        media = await self._find(ctx, judul, jenis.upper())
+        if not media:
+            await ctx.send(embed=theme.warning("Judul tidak ditemukan."), ephemeral=True)
+            return
+        rows = await self.api.recommendations(media["id"], age_restricted(ctx.channel))
+        await ctx.send(view=catalogue_card(f"Rekomendasi · {short(title(media), 120)}", rows))
+
+    @commands.hybrid_command(description="Lihat peringkat anime atau manga di AniList.")
+    async def peringkat(self, ctx: commands.Context, jenis: Kind, dewasa: bool = False) -> None:
+        await ctx.defer()
+        allowed = age_restricted(ctx.channel)
+        if dewasa and not allowed:
+            raise ServiceError("Peringkat dewasa hanya tersedia di kanal 18+.")
+        rows = await self.api.ranked(jenis.upper(), True if dewasa else None if allowed else False)
+        await ctx.send(view=catalogue_card(f"Peringkat {jenis}", rows))
 
     @commands.hybrid_command(description="Lihat atau ubah daftar bacaan dari MangaDex.")
     async def bacaan(self, ctx: commands.Context, status: ReadingStatus, *, judul: str = "") -> None:

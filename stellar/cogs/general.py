@@ -92,6 +92,9 @@ CATEGORIES = {
         ("animesong", "<judul>", "Lihat lagu OP/ED, artis, dan tautan AnimeThemes.", "One Piece"),
         ("airing", "[hari / minggu]", "Lihat jadwal tayang dalam WIB.", "minggu"),
         ("animeremind", "[aktif / mati / daftar] [judul]", "Kelola pengingat episode per pengguna.", "aktif One Piece"),
+        ("sauce", "<gambar>", "Cari anime dari lampiran JPEG, PNG, atau WebP hingga 5 MB.", ""),
+        ("rekomendasi", "<anime / manga> <judul>", "Cari judul terkait lewat AniList.", "anime One Piece"),
+        ("peringkat", "<anime / manga> [dewasa]", "Lihat peringkat judul dari AniList.", "anime"),
     ]),
     "komunitas": ("🎲", "Kuis & Koleksi", "Tebak judul, kumpulkan kartu, dan simpan profil", [
         ("animequiz", "", "Tebak anime dari judul lagu OP/ED dalam 45 detik.", ""),

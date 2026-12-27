@@ -40,13 +40,15 @@ Bot Discord musik dan karaoke. Memutar lagu dan playlist YouTube atau Spotify, m
 | `animequiz` · `mangaquiz [cover / karakter]` · `quizscore` | Kuis judul lagu, sampul, dan karakter dengan skor per server |
 | `airing [hari / minggu]` · `animeremind [aktif / mati / daftar] [judul]` | Jadwal WIB dan pengingat episode di kanal server |
 | `bacaan <ingin / sedang / selesai> [judul]` | Daftar bacaan pribadi dari katalog MangaDex |
+| `sauce <gambar>` | Cari adegan anime lewat trace.moe dari lampiran JPEG, PNG, atau WebP hingga 5 MB |
+| `rekomendasi <anime / manga> <judul>` · `peringkat <anime / manga> [dewasa]` | Rekomendasi dan peringkat dari AniList |
 | `help` | Daftar perintah |
 
 Untuk mengaktifkan perintah nHentai di instalasi Docker, jalankan `docker compose up -d --build stellar`. Untuk instalasi lokal, pasang `requirements.txt` di virtual environment bot.
 
 Saat MangaDex tidak menemukan judul atau chapter Indonesia/Inggris, bot menawarkan pencarian Comick dan Comix. Untuk Comix, jalankan [itznan/comixapi](https://github.com/itznan/comixapi) dan isi `COMIX_API_URL` dengan alamat instance yang bisa dijangkau bot. Comick menggunakan API publik.
 
-Di kanal 18+, hasil AniList dapat mencakup judul dewasa. Pilih `dewasa: true` di `/anime` untuk hasil khusus dewasa.
+Di kanal 18+, hasil AniList dapat mencakup judul dewasa. Pilih `dewasa: true` di `/anime` atau `/peringkat` untuk hasil khusus dewasa. Perintah `/sauce` mengirim gambar terlampir ke trace.moe dan menampilkan judul, episode, waktu adegan, dan tingkat kemiripan.
 
 ## Struktur proyek
 
