@@ -216,7 +216,6 @@ async def resolve_stream(track: Track) -> str:
     if data.get("_cookie_header"):
         headers["Cookie"] = data["_cookie_header"]
     track.stream_headers = "".join(f"{k}: {v}\r\n" for k, v in headers.items())
-    log.info("Stream headers for %s: %s", track.video_id or track.url, ", ".join(headers))
     track.stream_expires = time.time() + STREAM_TTL
     return track.stream_url
 

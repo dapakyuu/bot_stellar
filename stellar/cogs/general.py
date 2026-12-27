@@ -86,6 +86,10 @@ CATEGORIES = {
         ("manga follow", "[judul]", "Ikuti judul lewat tombol 🔔 supaya dikabari saat ada chapter baru. "
          "Kosongkan judul untuk melihat daftar yang kamu ikuti.", ""),
     ]),
+    "anime": ("🎬", "Anime", "Informasi, jadwal, dan pencarian adegan", [
+        ("anime", "<judul> [dewasa]", "Lihat judul, status, studio, dan sinopsis anime. Beri tanda kutip pada judul berspasi.", '"One Piece"'),
+        ("animesong", "<judul>", "Lihat lagu OP/ED, artis, dan tautan AnimeThemes.", "One Piece"),
+    ]),
 }
 SOURCES_TEXT = ("LRCLIB · syncedlyrics · Better Lyrics · YouTube Music · Genius · "
                 "YouTube CC · MusicBrainz")

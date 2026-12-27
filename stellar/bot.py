@@ -17,8 +17,10 @@ from discord.ext import commands, tasks
 
 from . import theme
 from .config import ALONE_TIMEOUT, GUILD_ID, PREFIX
+from .http import ServiceError
 from .lyrics.client import LyricsClient
 from .lyrics.ui import LyricsPanel
+from .manga.mangadex import MangaError
 from .music import spotify
 from .music.player import MAX_QUEUE, GuildPlayer, Track, extract_tracks, fmt_time
 from .music.ui import PlayerView, finished_view, render_card
@@ -27,7 +29,7 @@ from .playlists import PlaylistStore
 log = logging.getLogger("stellar")
 
 COGS = ("stellar.cogs.playback", "stellar.cogs.queue", "stellar.cogs.playlists", "stellar.cogs.lyrics",
-        "stellar.cogs.manga", "stellar.cogs.general")
+        "stellar.cogs.manga", "stellar.cogs.anime", "stellar.cogs.general")
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
 
 
@@ -311,6 +313,10 @@ class Stellar(commands.Bot):
 
     async def on_command_error(self, ctx: commands.Context, error: commands.CommandError) -> None:
         if isinstance(error, commands.CommandNotFound):
+            return
+        cause = getattr(error, "original", error)
+        if isinstance(cause, (ServiceError, MangaError)):
+            await ctx.send(embed=theme.error(str(cause)), ephemeral=True)
             return
         name = ctx.command.qualified_name if ctx.command else ""
         hint = f"Lihat cara pakainya: `{PREFIX}help{' ' + name if name else ''}`"
