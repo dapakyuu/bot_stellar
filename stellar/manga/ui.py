@@ -113,6 +113,7 @@ class TitleView(Screen):
 
     def __init__(self, cog: "MangaCog", owner_id: int, manga: Manga) -> None:
         super().__init__(cog, owner_id)
+        self.api = cog.api_for(manga.id)
         self.manga = manga
         self.cover: Optional[bytes] = None
         self.chapters: dict[str, list[Chapter]] = {}
@@ -123,7 +124,7 @@ class TitleView(Screen):
 
     @classmethod
     async def open(cls, cog: "MangaCog", owner_id: int, manga_id: str, lang: str | None = None) -> "TitleView":
-        view = cls(cog, owner_id, await cog.api.manga(manga_id))
+        view = cls(cog, owner_id, await cog.api_for(manga_id).manga(manga_id))
         view.cover, *found = await asyncio.gather(
             view.api.cover(view.manga), *(view.api.chapters(manga_id, lang) for lang in LANGS))
         view.chapters = dict(zip(LANGS, found))
@@ -171,13 +172,14 @@ class TitleView(Screen):
         else:
             hint = "Baca lewat tautan resmi atau cari di sumber lain." if manga.official else "Cari di sumber lain."
             box.add_item(discord.ui.TextDisplay(
-                f"⚠️ Belum ada chapter Indonesia atau Inggris yang bisa dibaca di MangaDex.\n-# 💡 {hint}"))
+                f"⚠️ Belum ada chapter Indonesia atau Inggris yang bisa dibaca di {manga.source}.\n-# 💡 {hint}"))
             box.add_item(self.cog.source_buttons(manga.title, manga.kind if manga.kind in ("manga", "manhwa", "manhua") else None))
         follow = discord.ui.Button(label="Berhenti Ikuti" if self.following else "Ikuti",
                                    emoji="🔕" if self.following else "🔔")
         follow.callback = self.action(self._toggle_follow)
-        row = discord.ui.ActionRow(follow)
-        for label, url in [*manga.official, ("MangaDex", manga.url)]:
+        # New chapters are only watched on MangaDex.
+        row = discord.ui.ActionRow(*([follow] if manga.source == "MangaDex" else []))
+        for label, url in [*manga.official, (manga.source, manga.url)]:
             row.add_item(discord.ui.Button(label=label, url=url))
         box.add_item(row)
         self.add_item(box)
@@ -264,6 +266,7 @@ class ReaderView(Screen):
 
     def __init__(self, cog: "MangaCog", owner_id: int, manga: Manga, lang: str, chapters: list[Chapter]) -> None:
         super().__init__(cog, owner_id, timeout=900)
+        self.api = cog.api_for(manga.id)
         self.manga = manga
         self.lang = lang
         self.chapters = chapters
@@ -408,7 +411,7 @@ class ReaderView(Screen):
         listing.callback = self.action(self._title)
         box.add_item(discord.ui.ActionRow(previous, following, listing))
         box.add_item(discord.ui.TextDisplay(
-            f"-# Terjemahan: {short(chapter.group, 80) or 'tanpa grup'} · [MangaDex]({chapter.url})"
+            f"-# Terjemahan: {short(chapter.group, 80) or 'tanpa grup'} · [{self.manga.source}]({chapter.url})"
             " · lanjut nanti dengan `/manga continue`"))
         self.add_item(box)
 

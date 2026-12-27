@@ -79,7 +79,7 @@ CATEGORIES = {
          "kage no jitsuryokusha"),
         ("manga nhentai", "<kueri>", "Cari judul lewat API nHentai v2 atau masukkan kode galeri di kanal 18+.", ""),
         ("manga kode", "<kode>", "Buka galeri nHentai lewat kode angka di kanal 18+.", "706958"),
-        ("manga search", "<comick / comix> <judul>", "Cari komik di sumber lain dan buka tautan baca.", "comick One Piece"),
+        ("manga search", "<comick / comix> <judul>", "Cari komik di sumber lain. Hasil Comix bisa langsung dibaca di Discord.", "comix Solo Leveling"),
         ("manhwa", "<judul>", "Cari dan baca manhwa (Korea) saja.", "the beginning after the end"),
         ("manhua", "<judul>", "Cari dan baca manhua (Tiongkok) saja.", "tales of demons and gods"),
         ("manga continue", "", "Lanjutkan dari halaman terakhir yang kamu baca.", ""),
@@ -97,7 +97,7 @@ CATEGORIES = {
         ("peringkat", "<anime / manga> [dewasa]", "Lihat peringkat judul dari AniList.", "anime"),
     ]),
     "komunitas": ("🎲", "Kuis & Koleksi", "Tebak judul, kumpulkan kartu, dan simpan profil", [
-        ("animequiz", "", "Tebak anime dari judul lagu OP/ED dalam 45 detik.", ""),
+        ("animequiz", "", "Tebak anime dari potongan lagu OP/ED dalam 45 detik. Di luar voice channel, lagunya dikirim sebagai MP3.", ""),
         ("mangaquiz", "[cover / karakter]", "Tebak manga dari sampul atau nama karakter dari gambar.", "karakter"),
         ("quizscore", "", "Papan skor kuis server ini.", ""),
         ("gacha", "", "Klaim satu kartu karakter per hari WIB.", ""),

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import logging
 import random
 import re
@@ -20,6 +21,7 @@ from discord.ext import commands, tasks
 from .. import theme
 from ..anime.anilist import AniList, title, visible
 from ..anime.animethemes import AnimeThemes
+from ..anime.clip import make_clip, to_mp3
 from ..anime.store import AnimeStore
 from ..anime.trace import Trace
 from ..checks import age_restricted
@@ -67,6 +69,12 @@ class QuizRound:
     name: str
     expires: float
     timer: asyncio.Task | None = None
+    song: str = ""                                  # song quiz: told with the answer
+    audio: discord.AudioSource | None = None
+
+    @property
+    def answer(self) -> str:
+        return f"**{short(self.name, 120)}**" + (f" ({short(self.song, 140)})" if self.song else "")
 
 
 class AnimeCog(commands.Cog):
@@ -77,6 +85,7 @@ class AnimeCog(commands.Cog):
         self.trace = Trace(bot.session)
         self.store = AnimeStore()
         self.rounds: dict[int, QuizRound | None] = {}
+        self.audio_quizzes: set[int] = set()     # guilds: a bot has one voice channel per server
 
     async def cog_load(self) -> None:
         self.check_reminders.start()
@@ -390,10 +399,112 @@ class AnimeCog(commands.Cog):
                           for id_, name, count in rows)
         await ctx.send(view=theme.card(f"### Koleksi kartu\n{lines or 'Klaim kartu pertama dengan /gacha.'}"), ephemeral=True)
 
-    @commands.hybrid_command(description="Tebak anime dari judul lagu OP/ED.")
+    @commands.hybrid_command(description="Tebak anime dari potongan lagu OP/ED, lewat voice channel atau MP3.")
     @commands.guild_only()
     async def animequiz(self, ctx: commands.Context) -> None:
-        await self._start_quiz(ctx, "anime")
+        in_voice = bool(ctx.author.voice and ctx.author.voice.channel)
+        if ctx.channel.id in self.rounds:
+            raise ServiceError("Masih ada kuis aktif di kanal ini.")
+        if not in_voice:
+            await self._start_file_quiz(ctx)
+            return
+        if ctx.guild.id in self.audio_quizzes:
+            raise ServiceError("Masih ada kuis aktif di voice channel server ini.")
+        self.audio_quizzes.add(ctx.guild.id)
+        self.rounds[ctx.channel.id] = None
+        try:
+            await self._start_audio_quiz(ctx)
+        finally:
+            if self.rounds.get(ctx.channel.id) is None:      # never started
+                self.rounds.pop(ctx.channel.id, None)
+                await self._end_audio(ctx.guild, None)
+
+    async def _pick_song(self):
+        """A random anime song: (raw clip, song label, anime name, accepted answers)."""
+        pool = await self.api.pool(random.randint(1, 5), "ANIME")
+        random.shuffle(pool)
+        for media in pool[:4]:
+            songs = await self.themes.themes(media["id"])
+            if songs:
+                label, song, _ = random.choice(songs)
+                names = media["title"]
+                clip = await make_clip(song, f"{label.split(' · ', 1)[-1]} {names.get('romaji') or title(media)}")
+                if clip:
+                    aliases = [*names.values(), *(media.get("synonyms") or [])]
+                    keys = {key for alias in aliases if alias and (key := answer_key(alias))}
+                    return clip, label, title(media), keys
+        raise ServiceError("Potongan lagu gagal disiapkan dari YouTube. Coba lagi sebentar lagi.")
+
+    async def _start_file_quiz(self, ctx: commands.Context) -> None:
+        """The clip as an MP3 in the channel, for someone who is not in a voice channel."""
+        channel_id = ctx.channel.id
+        self.rounds[channel_id] = None
+        try:
+            await ctx.defer()
+            clip, label, name, keys = await self._pick_song()
+            mp3 = await to_mp3(clip)
+            if not mp3:
+                raise ServiceError("Potongan lagu gagal disiapkan. Coba lagi sebentar lagi.")
+            # A normal embed: Discord shows its audio player only on messages without Components V2.
+            await ctx.send(
+                embed=theme.notice("Lagu ini dari anime apa? Putar MP3-nya, lalu ketik jawaban di kanal ini.",
+                                   title="Kuis · 45 detik"),
+                file=discord.File(io.BytesIO(mp3), "kuis-lagu.mp3"))
+            round_ = QuizRound(keys, name, time.monotonic() + 45, song=label)
+            self.rounds[channel_id] = round_
+            round_.timer = asyncio.create_task(self._expire(ctx.channel, round_))
+        finally:
+            if self.rounds.get(channel_id) is None:
+                self.rounds.pop(channel_id, None)
+
+    async def _start_audio_quiz(self, ctx: commands.Context) -> None:
+        def busy() -> bool:
+            voice = ctx.guild.voice_client
+            return bool(voice and (voice.is_playing() or voice.is_paused()) or
+                        (player := self.bot.players.get(ctx.guild.id)) and (player.current or player.queue or player.lock.locked()))
+        if busy():
+            raise ServiceError("Tunggu sampai musik dan antrean selesai sebelum memulai kuis anime.")
+        await ctx.defer()
+        if not await self.bot.connect_to(ctx.author):
+            raise ServiceError("Stellar tidak bisa masuk ke voice channel kamu.")
+        player = self.bot.get_player(ctx.guild)
+        player.text_channel = player.text_channel or ctx.channel
+        player.cancel_idle()
+        clip, label, name, keys = await self._pick_song()
+        voice = ctx.guild.voice_client
+        if not voice or not voice.is_connected() or busy():
+            raise ServiceError("Kuis dibatalkan karena musik lain mulai diputar atau Stellar keluar dari voice channel.")
+        audio = discord.PCMVolumeTransformer(discord.PCMAudio(io.BytesIO(clip)), volume=player.volume)
+        await ctx.send(view=theme.card(
+            f"### 🎧 Kuis · 45 detik\nLagu ini dari anime apa? Dengarkan potongannya di {voice.channel.mention}.\n"
+            "-# Ketik jawaban di kanal ini."))
+        if busy():
+            raise ServiceError("Kuis dibatalkan karena musik lain mulai diputar.")
+        loop = asyncio.get_running_loop()
+        voice.play(audio, after=lambda _: asyncio.run_coroutine_threadsafe(self._play_queue(ctx.guild), loop))
+        round_ = QuizRound(keys, name, time.monotonic() + 45, song=label, audio=audio)
+        self.rounds[ctx.channel.id] = round_
+        round_.timer = asyncio.create_task(self._expire(ctx.channel, round_))
+
+    async def _play_queue(self, guild: discord.Guild) -> None:
+        """Songs added while the clip was playing start as soon as it ends."""
+        player = self.bot.players.get(guild.id)
+        if player and player.queue and not player.current:
+            await player.play_next()
+
+    async def _end_audio(self, guild: discord.Guild, round_: QuizRound | None) -> None:
+        """Stop the clip and give the voice channel back to the music player."""
+        self.audio_quizzes.discard(guild.id)
+        voice = guild.voice_client
+        if round_ and voice and voice.source is round_.audio:
+            voice.stop()
+        player = self.bot.players.get(guild.id)
+        if not player or player.current:
+            return
+        if player.queue:
+            await self._play_queue(guild)
+        else:
+            player.schedule_idle()
 
     @commands.hybrid_command(description="Tebak judul manga atau karakter dari gambar.")
     @commands.guild_only()
@@ -404,13 +515,10 @@ class AnimeCog(commands.Cog):
         channel_id = ctx.channel.id
         if channel_id in self.rounds:
             raise ServiceError("Masih ada kuis aktif di kanal ini.")
-        player = self.bot.players.get(ctx.guild.id)
-        if mode == "anime" and player and player.is_active:
-            raise ServiceError("Tunggu sampai musik berhenti sebelum memulai kuis anime.")
         self.rounds[channel_id] = None
         try:
             await ctx.defer()
-            pool = await self.api.pool(random.randint(1, 5), "ANIME" if mode == "anime" else "MANGA")
+            pool = await self.api.pool(random.randint(1, 5), "MANGA")
             random.shuffle(pool)
             options = await self._quiz_options(mode, pool)
             if not options:
@@ -428,12 +536,7 @@ class AnimeCog(commands.Cog):
         for media in pool[:5]:
             name = title(media)
             aliases = [*media["title"].values(), *(media.get("synonyms") or [])]
-            if mode == "anime":
-                songs = await self.themes.themes(media["id"])
-                if songs:
-                    label, _, _ = random.choice(songs)
-                    return f"Apa judul anime dari lagu **{short(label, 160)}**?", None, name, aliases
-            elif mode == "cover":
+            if mode == "cover":
                 image = (media.get("coverImage") or {}).get("large") or ""
                 if image.startswith("https://s4.anilist.co/"):
                     return "Apa judul manga pada sampul ini?", image, name, aliases
@@ -450,9 +553,12 @@ class AnimeCog(commands.Cog):
         if self.rounds.get(channel.id) is round_:
             self.rounds.pop(channel.id)
             try:
-                await channel.send(view=theme.card(f"Waktu habis. Jawabannya **{short(round_.name, 120)}**."))
+                await channel.send(view=theme.card(f"Waktu habis. Jawabannya {round_.answer}."))
             except discord.HTTPException:
                 log.info("Could not send quiz timeout to channel %s", channel.id)
+            finally:
+                if round_.audio:
+                    await self._end_audio(channel.guild, round_)
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
@@ -468,10 +574,14 @@ class AnimeCog(commands.Cog):
         self.rounds.pop(message.channel.id)
         if round_.timer:
             round_.timer.cancel()
-        await self.store.point(message.guild.id, message.author.id)
-        await message.channel.send(view=theme.card(
-            f"**{short(message.author.display_name, 80)}** benar! Jawabannya **{short(round_.name, 120)}**. +1 poin",
-            theme.SUCCESS))
+        try:
+            await self.store.point(message.guild.id, message.author.id)
+            await message.channel.send(view=theme.card(
+                f"**{short(message.author.display_name, 80)}** benar! Jawabannya {round_.answer}. +1 poin",
+                theme.SUCCESS))
+        finally:
+            if round_.audio:
+                await self._end_audio(message.guild, round_)
 
     @commands.hybrid_command(description="Lihat papan skor kuis di server ini.")
     @commands.guild_only()

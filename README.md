@@ -34,10 +34,10 @@ Bot Discord musik dan karaoke. Memutar lagu dan playlist YouTube atau Spotify, m
 | `manga read <judul>` · `manhwa <judul>` · `manhua <judul>` | Cari komik dan pilih MangaDex atau Comick serta bahasa chapter Indonesia/Inggris. |
 | `manga nhentai <kueri>` | Cari judul lewat API nHentai v2 atau buka galeri dari kode maupun tautan di kanal 18+. |
 | `manga kode <kode>` | Buka galeri nHentai dari kode angka, misalnya `706958`, di kanal 18+. |
-| `manga search <comick / comix> <judul>` | Cari judul di sumber alternatif dan buka tautan baca. |
+| `manga search <comick / comix> <judul>` | Cari judul di sumber alternatif. Hasil Comix dibaca di Discord, Comick lewat tautan. |
 | `manga continue` · `manga follow [judul]` | Lanjut baca, ikuti chapter baru |
 | `anime <judul> [dewasa]` · `animesong <judul>` | Info AniList serta daftar lagu OP/ED dan tautan AnimeThemes |
-| `animequiz` · `mangaquiz [cover / karakter]` · `quizscore` | Kuis judul lagu, sampul, dan karakter dengan skor per server |
+| `animequiz` · `mangaquiz [cover / karakter]` · `quizscore` | Kuis potongan lagu OP/ED (di voice channel, atau MP3 bila kamu di luar voice), sampul, dan karakter dengan skor per server |
 | `airing [hari / minggu]` · `animeremind [aktif / mati / daftar] [judul]` | Jadwal WIB serta daftar pengingat dengan judul, kanal, dan menu untuk berhenti mengikuti |
 | `bacaan <ingin / sedang / selesai> [judul]` | Daftar bacaan pribadi dari katalog MangaDex |
 | `sauce <gambar>` | Cari adegan anime lewat trace.moe dari lampiran JPEG, PNG, atau WebP hingga 5 MB |
@@ -47,7 +47,9 @@ Bot Discord musik dan karaoke. Memutar lagu dan playlist YouTube atau Spotify, m
 
 Untuk mengaktifkan perintah nHentai di instalasi Docker, jalankan `docker compose up -d --build stellar`. Untuk instalasi lokal, pasang `requirements.txt` di virtual environment bot.
 
-Menu pencarian MangaDex menawarkan pilihan chapter Indonesia atau Inggris di MangaDex dan Comick. Jika Comick tidak menyediakan data chapter saat diminta, hasil judul tetap muncul dengan status bahasa belum terverifikasi. Opsi Comix lama di `/manga search` memerlukan alamat layanan katalog yang mengizinkan akses Stellar melalui `COMIX_API_URL`.
+Menu pencarian MangaDex menawarkan pilihan chapter Indonesia atau Inggris di MangaDex dan Comick. Jika Comick tidak menyediakan data chapter saat diminta, hasil judul tetap muncul dengan status bahasa belum terverifikasi.
+
+Sumber Comix memakai [comixapi](https://github.com/itznan/comixapi) di container terpisah (`comixapi` di `docker-compose.yml`), karena layanan itu menjalankan JavaScript dari situs Comix. Container ini tidak menerima token atau folder bot dan tidak dibuka ke internet. Bot hanya membuka rating *safe* dan *suggestive*, dan melewati salinan rilis resmi. Comix membatasi klien yang terlalu sering meminta data: bot meminta satu per satu, menyimpan daftar chapter selama 6 jam, dan berhenti 10 menit setelah ditolak. Judul Comix belum bisa diikuti untuk kabar chapter baru.
 
 Kolom judul di `/anime`, `/animesong`, dan `/animeremind` menawarkan saran berdasarkan katalog AniList. Di kanal 18+, hasil AniList dapat mencakup judul dewasa. Pilih `dewasa: true` di `/anime` atau `/peringkat` untuk hasil khusus dewasa. Perintah `/sauce` mengirim gambar terlampir ke trace.moe dan menampilkan judul, episode, waktu adegan, dan tingkat kemiripan.
 

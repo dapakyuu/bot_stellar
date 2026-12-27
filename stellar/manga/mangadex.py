@@ -57,6 +57,10 @@ class Manga:
         return f"{SITE}/title/{self.id}"
 
     @property
+    def source(self) -> str:
+        return "MangaDex"
+
+    @property
     def badge(self) -> str:
         return f"{ICONS.get(self.kind, '📖')} {self.kind.capitalize()}"
 

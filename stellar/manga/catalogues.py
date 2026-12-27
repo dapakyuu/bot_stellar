@@ -1,7 +1,6 @@
 """Alternate manga catalogue searches. Reading takes place on the source site."""
 from __future__ import annotations
 
-import os
 import re
 from dataclasses import dataclass
 
@@ -22,8 +21,6 @@ class CatalogHit:
 class Catalogues:
     def __init__(self, session) -> None:
         self.comick = JsonService(session, "Comick")
-        self.comix = JsonService(session, "Comix")
-        self.comix_url = os.getenv("COMIX_API_URL", "").strip().rstrip("/")
 
     async def search(self, source: str, query: str, adult: bool, kind: str | None = None,
                      lang: str | None = None) -> list[CatalogHit]:
@@ -64,13 +61,4 @@ class Catalogues:
                     checked.append(CatalogHit(name, url, found))
                 return checked
             return [CatalogHit(name, url) for name, url, _ in rows]
-        if not self.comix_url:
-            raise ServiceError("Admin belum mengatur COMIX_API_URL untuk bot ini.")
-        params["sfw"] = "false" if adult else "true"
-        if kind:
-            params["type"] = kind
-        data = await self.comix.request("GET", f"{self.comix_url}/api/manga/search", params=params)
-        if not isinstance(data, dict) or not isinstance(data.get("results"), list):
-            raise ServiceError("Format respons Comix berubah.")
-        return [CatalogHit(item["title"], f"https://comix.li/title/{item['id']}") for item in data["results"]
-                if item.get("title") and re.fullmatch(r"[\w-]{1,180}", item.get("id") or "", re.ASCII)][:12]
+        raise ServiceError("Sumber itu tidak dikenal.")
