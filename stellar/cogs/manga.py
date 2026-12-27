@@ -14,11 +14,13 @@ from .. import theme
 from ..checks import age_restricted
 from ..http import ServiceError
 from ..manga.catalogues import Catalogues, SOURCES
-from ..manga.comix import PREFIX as COMIX, Comix
+from ..manga.mangabuddy import MangaBuddy
 from ..manga.mangadex import LANGS, Chapter, Manga, MangaDex, MangaError, lang_name
 from ..manga.nhentai import NHentai
+from ..manga.shinigami import Shinigami
 from ..manga.store import Follow, MangaStore
 from ..manga.ui import RETRY, PickView, ReaderView, TitleView, find_chapter, short
+from ..manga.web import WebSource
 
 if TYPE_CHECKING:
     from ..bot import Stellar
@@ -64,7 +66,7 @@ class MangaCog(commands.Cog):
         self.bot = bot
         assert bot.session
         self.api = MangaDex(bot.session)
-        self.comix = Comix(bot.session)
+        self.web: dict[str, WebSource] = {"mangabuddy": MangaBuddy(bot.session), "shinigami": Shinigami(bot.session)}
         self.catalogues = Catalogues(bot.session)
         self.nhentai = NHentai(bot.session)
         self.store = MangaStore()
@@ -77,13 +79,19 @@ class MangaCog(commands.Cog):
         self.check_chapters.cancel()
         self.store.close()
 
-    def api_for(self, manga_id: str) -> MangaDex | Comix:
-        return self.comix if manga_id.startswith(COMIX) else self.api
+    def api_for(self, manga_id: str) -> MangaDex | WebSource:
+        source, found, _ = manga_id.partition(":")      # MangaDex ids have no prefix
+        if not found:
+            return self.api
+        if source not in self.web:
+            raise MangaError("Sumber judul ini sudah tidak dipakai. Cari lagi judulnya di sumber lain.")
+        return self.web[source]
 
     async def open_manga(self, manga_id: str, *, adult: bool = False) -> Manga:
-        if manga_id.startswith(COMIX):
-            return await self.comix.manga(manga_id, adult=adult)
-        return await self.api.manga(manga_id)
+        api = self.api_for(manga_id)
+        if isinstance(api, WebSource):
+            return await api.manga(manga_id, adult=adult)
+        return await api.manga(manga_id)
 
     # ---------------------------------------------------------- commands
     async def _search(self, ctx: commands.Context, title: str, kind: Optional[str] = None) -> None:
@@ -130,16 +138,17 @@ class MangaCog(commands.Cog):
         menu = discord.ui.Select(placeholder="Pilih sumber dan bahasa chapter", options=[
             discord.SelectOption(label=f"{name} · {label}", value=f"{source}:{lang}")
             for source, name in choices.items() for lang, label in LANGS.items()
-        ] + [discord.SelectOption(label=f"Comix · {LANGS['en']}", value="comix:en")])
+        ] + [discord.SelectOption(label=f"{api.NAME} · {LANGS[api.LANG]}", value=f"{source}:{api.LANG}")
+             for source, api in self.web.items()])
 
         async def lookup(interaction: discord.Interaction) -> None:
             source, lang = menu.values[0].split(":")
             await interaction.response.defer(ephemeral=True, thinking=True)
             if source == "mangadex":
                 view = await self._mangadex_result(interaction.user.id, title, kind, lang)
-            elif source == "comix":
-                view = await self._comix_result(interaction.user.id, title, kind,
-                                                adult=age_restricted(interaction.channel))
+            elif source in self.web:
+                view = await self._web_result(source, interaction.user.id, title, kind,
+                                              adult=age_restricted(interaction.channel))
             else:
                 view = await self.catalogue_result(source, title, interaction.channel, kind, lang)
             view.message = await interaction.followup.send(view=view, ephemeral=True, wait=True)
@@ -154,9 +163,9 @@ class MangaCog(commands.Cog):
 
             async def lookup(interaction: discord.Interaction, selected: str = source) -> None:
                 await interaction.response.defer(ephemeral=True, thinking=True)
-                if selected == "comix":
-                    view = await self._comix_result(interaction.user.id, title, kind,
-                                                    adult=age_restricted(interaction.channel))
+                if selected in self.web:
+                    view = await self._web_result(selected, interaction.user.id, title, kind,
+                                                  adult=age_restricted(interaction.channel))
                     view.message = await interaction.followup.send(view=view, ephemeral=True, wait=True)
                     return
                 await interaction.followup.send(
@@ -166,13 +175,15 @@ class MangaCog(commands.Cog):
             row.add_item(button)
         return row
 
-    async def _comix_result(self, user_id: int, title: str, kind: str | None = None, *, adult: bool = False):
+    async def _web_result(self, source: str, user_id: int, title: str, kind: str | None = None, *,
+                          adult: bool = False):
+        api = self.web[source]
         try:
-            found = await self.comix.search(title, kind, adult=adult)
+            found = await api.search(title, kind, adult=adult)
         except MangaError as exc:
             return theme.card(str(exc), theme.ERROR)
         if not found:
-            return theme.card("Judul tidak ditemukan di Comix.", theme.WARNING)
+            return theme.card(f"Judul tidak ditemukan di {api.NAME}.", theme.WARNING)
         rows = []
         for n, manga in enumerate(found, 1):
             facts = " · ".join(filter(None, [manga.badge, manga.status]))
@@ -181,8 +192,8 @@ class MangaCog(commands.Cog):
 
         async def pick(i: int) -> TitleView:
             return await TitleView.open(self, user_id, found[i].id, adult=adult)
-        return PickView(self, user_id, f"### 📚 Hasil Comix untuk “{short(title, 80)}”", rows, pick,
-                        "Terjemahan komunitas bahasa Inggris. Judul dengan ratusan chapter bisa butuh 1-2 menit saat pertama dibuka.",
+        return PickView(self, user_id, f"### 📚 Hasil {api.NAME} untuk “{short(title, 80)}”", rows, pick,
+                        f"Terjemahan komunitas bahasa {LANGS[api.LANG].split()[1]}.",
                         adult_only=adult)
 
     async def catalogue_result(self, source: str, title: str, channel, kind: str | None = None,
@@ -200,11 +211,12 @@ class MangaCog(commands.Cog):
         heading = f"{SOURCES[source]} · {lang_name(lang)}" if lang else SOURCES[source]
         return theme.card(f"### {heading}\n{links}")
 
-    @manga.command(name="search", description="Cari komik di Comick atau Comix.")
-    async def manga_search(self, ctx: commands.Context, sumber: Literal["comick", "comix"], *, judul: str) -> None:
+    @manga.command(name="search", description="Cari komik di Comick, MangaBuddy, atau Shinigami.")
+    async def manga_search(self, ctx: commands.Context, sumber: Literal["comick", "mangabuddy", "shinigami"],
+                           *, judul: str) -> None:
         await ctx.defer(ephemeral=True)
-        if sumber == "comix":
-            view = await self._comix_result(ctx.author.id, judul, adult=age_restricted(ctx.channel))
+        if sumber in self.web:
+            view = await self._web_result(sumber, ctx.author.id, judul, adult=age_restricted(ctx.channel))
             view.message = await ctx.send(view=view, ephemeral=True)
             return
         await ctx.send(view=await self.catalogue_result(sumber, judul, ctx.channel), ephemeral=True)
@@ -278,7 +290,7 @@ class MangaCog(commands.Cog):
             try:
                 chapters = await api.chapters(manga.id, progress.lang)
             except MangaError:
-                if manga.source != "Comix":
+                if manga.source == "MangaDex":
                     raise
                 chapters = []       # the title page links to the site instead
             index = find_chapter(chapters, progress)

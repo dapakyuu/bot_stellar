@@ -16,7 +16,6 @@ services:
       YTDL_COOKIES: ${YTDL_COOKIES:-}
       GENIUS_ACCESS_TOKEN: ${GENIUS_ACCESS_TOKEN:-}
       BETTERLYRICS_API_KEY: ${BETTERLYRICS_API_KEY:-}
-      COMIX_API_URL: ${COMIX_API_URL:-http://comixapi:8000}
       POT_PROVIDER_URL: http://bgutil-provider:4416
     volumes:
       # Optional: put cookies.txt here and set YTDL_COOKIES=/app/cookies/cookies.txt
@@ -25,20 +24,6 @@ services:
       - ./data:/app/data
     depends_on:
       - bgutil-provider
-    networks: [default, comix]
-
-  # Comix manga source. It runs JavaScript from the Comix site, so it gets no secrets,
-  # no volumes and no published port. The version is pinned: review changes before updating.
-  # The bot does not depend on it: without it only the Comix source stops working.
-  comixapi:
-    build: https://github.com/itznan/comixapi.git#6fc77a26b619c429b500b1907e04a0b2b288498d
-    container_name: stellar-comixapi
-    restart: unless-stopped
-    init: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    mem_limit: 512m
-    networks: [comix]       # reaches the internet and the bot, not the other containers
 
   # Generates YouTube PO tokens so yt-dlp is less likely to be blocked on a VPS
   # IP, usually without needing cookies.
@@ -47,6 +32,3 @@ services:
     container_name: stellar-pot-provider
     restart: unless-stopped
     init: true
-
-networks:
-  comix:

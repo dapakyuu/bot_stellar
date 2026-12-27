@@ -131,7 +131,7 @@ class TitleView(Screen):
         self.chapters: dict[str, list[Chapter]] = {}
         self.progress: Optional[Progress] = None
         self.following = False
-        self.refused = False        # Comix would not give its chapter list
+        self.refused = False        # the source would not give its chapter list
         self.lang = "en"
         self.page = 0
 
@@ -158,9 +158,9 @@ class TitleView(Screen):
         try:
             return await self.api.chapters(self.manga.id, lang)
         except MangaError:
-            if self.manga.source != "Comix":
+            if self.manga.source == "MangaDex":
                 raise
-            self.refused = True     # Comix often asks for a captcha here: keep the page and its link
+            self.refused = True     # keep the page and its link to the site
             return []
 
     def _show_position(self) -> None:
@@ -196,8 +196,8 @@ class TitleView(Screen):
             hint = "Baca lewat tautan resmi atau cari di sumber lain." if manga.official else "Cari di sumber lain."
             problem = f"Belum ada chapter Indonesia atau Inggris yang bisa dibaca di {manga.source}."
             if self.refused:
-                problem = "Comix sedang tidak memberi daftar chapter ke bot."
-                hint = "Tekan **Baca di Comix** untuk membukanya di browser, atau cari di sumber lain."
+                problem = f"{manga.source} sedang tidak memberi daftar chapter ke bot."
+                hint = f"Tekan **Baca di {manga.source}** untuk membukanya di browser, atau cari di sumber lain."
             box.add_item(discord.ui.TextDisplay(f"⚠️ {problem}\n-# 💡 {hint}"))
             box.add_item(self.cog.source_buttons(manga.title, manga.kind if manga.kind in ("manga", "manhwa", "manhua") else None))
         follow = discord.ui.Button(label="Berhenti Ikuti" if self.following else "Ikuti",
@@ -205,7 +205,7 @@ class TitleView(Screen):
         follow.callback = self.action(self._toggle_follow)
         # New chapters are only watched on MangaDex.
         row = discord.ui.ActionRow(*([follow] if manga.source == "MangaDex" else []))
-        site = "Baca di Comix" if manga.source == "Comix" else manga.source
+        site = manga.source if manga.source == "MangaDex" else f"Baca di {manga.source}"
         for label, url in [*manga.official, (site, manga.url)]:
             row.add_item(discord.ui.Button(label=label, url=url))
         box.add_item(row)
