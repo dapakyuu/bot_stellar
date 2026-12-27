@@ -34,7 +34,7 @@ Bot Discord musik dan karaoke. Memutar lagu dan playlist YouTube atau Spotify, m
 | `manga read <judul>` · `manhwa <judul>` · `manhua <judul>` | Cari komik dan pilih MangaDex atau Comick serta bahasa chapter Indonesia/Inggris. |
 | `manga nhentai <kueri>` | Cari judul lewat API nHentai v2 atau buka galeri dari kode maupun tautan di kanal 18+. |
 | `manga kode <kode>` | Buka galeri nHentai dari kode angka, misalnya `706958`, di kanal 18+. |
-| `manga search <comick / mangabuddy / shinigami> <judul>` | Cari judul di sumber alternatif. Hasil MangaBuddy dan Shinigami dibaca di Discord, Comick lewat tautan. |
+| `manga search <comick / mangabuddy> <judul>` | Cari judul di sumber alternatif. Hasil MangaBuddy dibaca di Discord, Comick lewat tautan. |
 | `manga continue` · `manga follow [judul]` | Lanjut baca, ikuti chapter baru |
 | `anime <judul> [dewasa]` · `animesong <judul>` | Info AniList serta daftar lagu OP/ED dan tautan AnimeThemes |
 | `animequiz` · `mangaquiz [cover / karakter]` · `quizscore` | Kuis potongan lagu OP/ED (di voice channel, atau MP3 bila kamu di luar voice), sampul, dan karakter dengan skor per server |
@@ -49,7 +49,7 @@ Untuk mengaktifkan perintah nHentai di instalasi Docker, jalankan `docker compos
 
 Menu pencarian MangaDex menawarkan pilihan chapter Indonesia atau Inggris di MangaDex dan Comick. Jika Comick tidak menyediakan data chapter saat diminta, hasil judul tetap muncul dengan status bahasa belum terverifikasi.
 
-MangaBuddy menyediakan chapter Inggris dan Shinigami chapter Indonesia. Di kanal biasa, Stellar membuka rating *safe* dan *suggestive*. Di kanal yang ditandai 18+ oleh Discord, Stellar juga membuka *erotica* dan *pornographic*. Judul MangaBuddy tanpa rating tidak ditampilkan. Shinigami tidak punya rating, jadi judul bergenre Adult, Mature, atau Smut dihitung sebagai *erotica* dan judul tanpa genre tidak ditampilkan. Riwayat bacaan 18+ hanya tampil di kanal 18+. Jika situs sumber menolak permintaan, Stellar berhenti menghubunginya selama 10 menit. Judul dari kedua sumber ini belum bisa diikuti untuk kabar chapter baru.
+MangaBuddy menyediakan chapter Inggris. Shinigami (chapter Indonesia) disembunyikan dari menu karena menolak akses dari VPS bot. Di kanal biasa, Stellar membuka rating *safe* dan *suggestive*. Di kanal yang ditandai 18+ oleh Discord, Stellar juga membuka *erotica* dan *pornographic*. Judul MangaBuddy tanpa rating tidak ditampilkan. Riwayat bacaan 18+ hanya tampil di kanal 18+. Jika situs sumber menolak permintaan, Stellar berhenti menghubunginya selama 10 menit. Judul MangaBuddy belum bisa diikuti untuk kabar chapter baru.
 
 Kolom judul di `/anime`, `/animesong`, dan `/animeremind` menawarkan saran berdasarkan katalog AniList. Di kanal 18+, hasil AniList dapat mencakup judul dewasa. Pilih `dewasa: true` di `/anime` atau `/peringkat` untuk hasil khusus dewasa. Perintah `/sauce` mengirim gambar terlampir ke trace.moe dan menampilkan judul, episode, waktu adegan, dan tingkat kemiripan.
 

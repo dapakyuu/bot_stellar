@@ -139,7 +139,7 @@ class MangaCog(commands.Cog):
             discord.SelectOption(label=f"{name} · {label}", value=f"{source}:{lang}")
             for source, name in choices.items() for lang, label in LANGS.items()
         ] + [discord.SelectOption(label=f"{api.NAME} · {LANGS[api.LANG]}", value=f"{source}:{api.LANG}")
-             for source, api in self.web.items()])
+             for source, api in self.web.items() if source in SOURCES])
 
         async def lookup(interaction: discord.Interaction) -> None:
             source, lang = menu.values[0].split(":")
@@ -211,9 +211,8 @@ class MangaCog(commands.Cog):
         heading = f"{SOURCES[source]} · {lang_name(lang)}" if lang else SOURCES[source]
         return theme.card(f"### {heading}\n{links}")
 
-    @manga.command(name="search", description="Cari komik di Comick, MangaBuddy, atau Shinigami.")
-    async def manga_search(self, ctx: commands.Context, sumber: Literal["comick", "mangabuddy", "shinigami"],
-                           *, judul: str) -> None:
+    @manga.command(name="search", description="Cari komik di Comick atau MangaBuddy.")
+    async def manga_search(self, ctx: commands.Context, sumber: Literal["comick", "mangabuddy"], *, judul: str) -> None:
         await ctx.defer(ephemeral=True)
         if sumber in self.web:
             view = await self._web_result(sumber, ctx.author.id, judul, adult=age_restricted(ctx.channel))

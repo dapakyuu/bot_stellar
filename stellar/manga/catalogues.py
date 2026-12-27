@@ -6,7 +6,8 @@ from dataclasses import dataclass
 
 from ..http import JsonService, ServiceError
 
-SOURCES = {"comick": "Comick", "mangabuddy": "MangaBuddy", "shinigami": "Shinigami"}
+# Offered in menus. Shinigami is left out while it refuses the server the bot runs on.
+SOURCES = {"comick": "Comick", "mangabuddy": "MangaBuddy"}
 SAFE_RATINGS = {"safe", "suggestive"}
 COMICK_HEADERS = {"User-Agent": "StellarBot/1.0 (https://github.com/dapakyuu/bot_stellar)"}
 
