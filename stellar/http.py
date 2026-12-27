@@ -19,7 +19,7 @@ class JsonService:
         self._lock = asyncio.Lock()
         self._next = 0.0
 
-    async def request(self, method: str, url: str, **kwargs):
+    async def request(self, method: str, url: str, *, missing_ok: bool = False, **kwargs):
         for attempt in range(2):
             async with self._lock:
                 delay = self._next - time.monotonic()
@@ -34,6 +34,8 @@ class JsonService:
                             seconds = int(retry) if retry.isascii() and retry.isdecimal() else 60
                             self._next = time.monotonic() + max(1, seconds)
                             continue
+                        if response.status == 404 and missing_ok:
+                            return None
                         if response.status != 200:
                             raise ServiceError(f"{self.name} mengembalikan HTTP {response.status}.")
                         return await response.json()

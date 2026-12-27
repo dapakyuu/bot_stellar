@@ -284,6 +284,46 @@ class AnimeCog(commands.Cog):
                                            discord.ui.ActionRow(menu), accent_colour=theme.BRAND))
         view.message = await ctx.send(view=view, ephemeral=True)
 
+    @commands.hybrid_command(description="Tautkan atau lihat profil AniList publik.")
+    async def anilist(self, ctx: commands.Context, username: str = "") -> None:
+        await ctx.defer(ephemeral=True)
+        if username:
+            user = await self.api.user(username.strip())
+            if not user:
+                raise ServiceError("Username AniList tidak ditemukan.")
+            await self.store.profile(ctx.author.id, user["id"], user["name"])
+        profile = await self.store.profile(ctx.author.id)
+        if not profile:
+            await ctx.send(embed=theme.warning("Belum ada profil. Masukkan username AniList kamu."), ephemeral=True)
+            return
+        _, name = profile
+        await ctx.send(view=theme.card(f"Profil publik: [{short(name, 60)}](https://anilist.co/user/{quote(name, safe='')}/)"),
+                       ephemeral=True)
+
+    @commands.hybrid_command(description="Klaim satu kartu karakter gratis per hari WIB.")
+    async def gacha(self, ctx: commands.Context) -> None:
+        await ctx.defer()
+        pool = await self.api.pool(random.randint(1, 5), "ANIME")
+        characters = [person for item in pool for person in item["characters"]["nodes"] if person["name"].get("full")]
+        if not characters:
+            raise ServiceError("Kartu karakter sedang tidak tersedia.")
+        person = random.choice(characters)
+        day = datetime.now(WIB).date().isoformat()
+        if not await self.store.claim_character(ctx.author.id, day, person):
+            await ctx.send(embed=theme.warning("Jatah kartu hari ini sudah dipakai. Kembali setelah tengah malam WIB."),
+                           ephemeral=True)
+            return
+        text = f"### Kartu baru\n[{short(person['name']['full'], 120)}](https://anilist.co/character/{person['id']})"
+        await ctx.send(view=image_card(text, (person.get("image") or {}).get("large")))
+
+    @commands.hybrid_command(description="Lihat koleksi kartu karakter milikmu.")
+    async def koleksi(self, ctx: commands.Context) -> None:
+        await ctx.defer(ephemeral=True)
+        rows = await self.store.collection(ctx.author.id)
+        lines = "\n".join(f"- [{short(name, 90)}](https://anilist.co/character/{id_}) ×{count}"
+                          for id_, name, count in rows)
+        await ctx.send(view=theme.card(f"### Koleksi kartu\n{lines or 'Klaim kartu pertama dengan /gacha.'}"), ephemeral=True)
+
     @commands.hybrid_command(description="Tebak anime dari judul lagu OP/ED.")
     @commands.guild_only()
     async def animequiz(self, ctx: commands.Context) -> None:

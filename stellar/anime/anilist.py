@@ -82,3 +82,15 @@ class AniList:
             }
             """, page=page, kind=kind)
         return [item for item in data["Page"]["media"] if visible(item, False)]
+
+    async def user(self, username: str) -> dict | None:
+        payload = await self.http.request("POST", "https://graphql.anilist.co", missing_ok=True, json={
+            "query": "query($name:String!) { User(name:$name) { id name } }",
+            "variables": {"name": username[:50]},
+        })
+        if payload is None:
+            return None
+        data = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(data, dict):
+            raise ServiceError("AniList gagal memuat profil publik.")
+        return data.get("User")
