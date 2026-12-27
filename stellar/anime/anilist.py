@@ -39,3 +39,18 @@ class AniList:
             "} }", name=name.strip()[:200], kind=kind, adult=adult)
         return next((item for item in data["Page"]["media"]
                      if adult is None or item.get("isAdult") is adult), None)
+
+    async def pool(self, page: int, kind: str) -> list[dict]:
+        data = await self.query("""
+            query($page:Int!, $kind:MediaType!) {
+                Page(page:$page, perPage:20) {
+                    media(type:$kind, isAdult:false, sort:POPULARITY_DESC) {
+                        id isAdult title { english romaji native } synonyms coverImage { large }
+                        characters(page:1, perPage:3, sort:ROLE) {
+                            nodes { id name { full native } image { large } }
+                        }
+                    }
+                }
+            }
+            """, page=page, kind=kind)
+        return [item for item in data["Page"]["media"] if visible(item, False)]

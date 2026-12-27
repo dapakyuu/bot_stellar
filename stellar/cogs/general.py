@@ -90,6 +90,11 @@ CATEGORIES = {
         ("anime", "<judul> [dewasa]", "Lihat judul, status, studio, dan sinopsis anime. Beri tanda kutip pada judul berspasi.", '"One Piece"'),
         ("animesong", "<judul>", "Lihat lagu OP/ED, artis, dan tautan AnimeThemes.", "One Piece"),
     ]),
+    "komunitas": ("🎲", "Kuis & Koleksi", "Tebak judul, kumpulkan kartu, dan simpan profil", [
+        ("animequiz", "", "Tebak anime dari judul lagu OP/ED dalam 45 detik.", ""),
+        ("mangaquiz", "[cover / karakter]", "Tebak manga dari sampul atau nama karakter dari gambar.", "karakter"),
+        ("quizscore", "", "Papan skor kuis server ini.", ""),
+    ]),
 }
 SOURCES_TEXT = ("LRCLIB · syncedlyrics · Better Lyrics · YouTube Music · Genius · "
                 "YouTube CC · MusicBrainz")
