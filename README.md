@@ -10,6 +10,7 @@ Bot Discord musik dan karaoke. Memutar lagu dan playlist YouTube atau Spotify, m
 - **Media player**: kartu gambar dengan cover, warna aksen dari cover, progress bar yang diperbarui berkala, dan tombol ⏮ ⏯ ⏭ ⏹ 🔀 🔁 🔉 🔊 ♾ 🎤 📜 ➕ serta pilihan filter audio. Tombol tetap berfungsi setelah bot restart.
 - **Kontrol lengkap**: seek, maju/mundur, replay, previous, loop lagu/antrean, volume 0–150%, filter (bass boost, nightcore, vaporwave, 8D, karaoke/kurangi vokal), atur antrean (remove, move, shuffle, clear, skipto).
 - **Lirik & karaoke** (fitur extension Stellar + sumber tambahan): Smart Search mencari ke semua sumber sekaligus, yaitu LRCLIB, [syncedlyrics](https://github.com/moehmeni/syncedlyrics) (Musixmatch, NetEase), [Megalobiz](https://megalobiz.com/developers), [Better Lyrics](https://docs.betterlyrics.org/) (+ Kugou), YouTube Music ([ytmusicapi](https://ytmusicapi.readthedocs.io/)), Genius ([LyricsGenius](https://github.com/johnwmillr/LyricsGenius)), subtitle video YouTube (cara [YouTube-to-Synced-Lyrics](https://github.com/SharnavM/YouTube-to-Synced-Lyrics), lewat yt-dlp), dan MusicBrainz. Semua hasil masuk satu dropdown, paling atas yang paling mirip judul, artis, dan durasi lagu. Pencarian manual punya pilihan sumber di atas dropdown hasil. Juga ada tanda SYNC, karaoke ON/OFF, offset ±0.5 detik, romaji di bawah baris Jepang, lirik plain dan instrumental, otomatis mencari ulang saat lagu berganti.
+- **Baca manga, manhwa, manhua**: cari judul, pilih chapter, dan baca langsung di Discord lewat [API MangaDex](https://api.mangadex.org/docs/). Terjemahan Indonesia atau Inggris, strip panjang dipotong otomatis agar terbaca, posisi baca tersimpan, dan judul yang diikuti dikabarkan saat ada chapter baru (dicek tiap 30 menit). Hanya rating *safe* dan *suggestive*. Judul berlisensi sering tidak punya chapter di MangaDex; bot menampilkan tautan resminya bila ada.
 - Keluar otomatis saat tidak ada aktivitas atau voice channel kosong.
 
 ## Perintah
@@ -30,6 +31,8 @@ Bot Discord musik dan karaoke. Memutar lagu dan playlist YouTube atau Spotify, m
 | `playlist remove <nama> <no>` · `playlist rename <nama> <baru>` · `playlist delete <nama>` | Kelola playlist |
 | `lyrics [judul]` | Panel lirik + romaji (lagu saat ini atau cari judul) |
 | `karaoke` | Panel karaoke yang berjalan mengikuti lagu |
+| `manga read <judul>` · `manhwa <judul>` · `manhua <judul>` | Cari dan baca komik |
+| `manga continue` · `manga follow [judul]` | Lanjut baca, ikuti chapter baru |
 | `help` | Daftar perintah |
 
 ## Struktur proyek
@@ -40,9 +43,11 @@ stellar/
   bot.py                   kelas bot: player per server, media player, panel lirik, voice
   config.py · checks.py    pengaturan .env dan pengecekan perintah
   playlists.py             penyimpanan playlist per pengguna (SQLite)
-  cogs/                    perintah (slash + st.): playback, queue, playlists, lyrics, general
+  cogs/                    perintah (slash + st.): playback, queue, playlists, lyrics, manga, general
   music/                   player.py (YouTube, antrean, filter) · ui.py (kartu dan tombol)
                            spotify.py (baca link Spotify, dicocokkan ke YouTube)
+  manga/                   mangadex.py (API) · images.py (potong strip) · store.py (progres, ikuti)
+                           ui.py (hasil cari, halaman judul, pembaca)
   lyrics/                  client.py (Smart Search) · matching.py (pembersihan judul, skor)
                            models.py · ui.py (panel karaoke)
     sources/               lrclib · synced · megalobiz · betterlyrics · ytmusic · genius

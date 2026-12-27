@@ -27,7 +27,7 @@ from .playlists import PlaylistStore
 log = logging.getLogger("stellar")
 
 COGS = ("stellar.cogs.playback", "stellar.cogs.queue", "stellar.cogs.playlists", "stellar.cogs.lyrics",
-        "stellar.cogs.general")
+        "stellar.cogs.manga", "stellar.cogs.general")
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
 
 

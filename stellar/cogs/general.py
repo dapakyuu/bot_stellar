@@ -74,6 +74,15 @@ CATEGORIES = {
          "Pilih hasil dari menu dan ganti sumber lewat pemilih sumber.", "lemon kenshi yonezu"),
         ("karaoke", "", "Lirik berjalan mengikuti lagu. Offset bisa digeser ±0.5 detik.", ""),
     ]),
+    "manga": ("📚", "Manga & Manhwa", "Baca manga, manhwa, dan manhua di Discord", [
+        ("manga read", "<judul>", "Cari semua jenis komik di MangaDex, pilih chapter, lalu baca dengan tombol.",
+         "kage no jitsuryokusha"),
+        ("manhwa", "<judul>", "Cari dan baca manhwa (Korea) saja.", "the beginning after the end"),
+        ("manhua", "<judul>", "Cari dan baca manhua (Tiongkok) saja.", "tales of demons and gods"),
+        ("manga continue", "", "Lanjutkan dari halaman terakhir yang kamu baca.", ""),
+        ("manga follow", "[judul]", "Ikuti judul lewat tombol 🔔 supaya dikabari saat ada chapter baru. "
+         "Kosongkan judul untuk melihat daftar yang kamu ikuti.", ""),
+    ]),
 }
 SOURCES_TEXT = ("LRCLIB · syncedlyrics · Better Lyrics · YouTube Music · Genius · "
                 "YouTube CC · MusicBrainz")
@@ -99,7 +108,7 @@ def _card(*items) -> discord.ui.Container:
 def _home(bot: "Stellar") -> list[discord.ui.Item]:
     total = sum(len(c[3]) for c in CATEGORIES.values())
     intro = ("### ✨ Stellar · Music & Karaoke\n"
-             "Bot musik YouTube dengan lirik tersinkron dan mode karaoke.\n"
+             "Bot musik YouTube dengan lirik tersinkron, mode karaoke, dan pembaca manga.\n"
              f"-# Ketik sebagai `/play` atau `{PREFIX}play` · {total} perintah")
     head = (discord.ui.Section(intro, accessory=discord.ui.Thumbnail(bot.user.display_avatar.url))
             if bot.user else discord.ui.TextDisplay(intro))
