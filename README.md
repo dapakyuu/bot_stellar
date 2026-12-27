@@ -1,10 +1,12 @@
 # Stellar
 
-Bot Discord musik dan karaoke. Memutar lagu dan playlist YouTube, punya media player dengan tombol, serta panel lirik + romaji Jepang yang mengikuti lagu (karaoke). Setiap perintah tersedia sebagai slash command `/perintah` dan perintah chat `st.perintah`.
+Bot Discord musik dan karaoke. Memutar lagu dan playlist YouTube atau Spotify, menyimpan playlist sendiri, punya media player dengan tombol, serta panel lirik + romaji Jepang yang mengikuti lagu (karaoke). Setiap perintah tersedia sebagai slash command `/perintah` dan perintah chat `st.perintah`.
 
 ## Fitur
 
 - **Musik YouTube**: judul, URL video, URL playlist (dimuat dalam hitungan detik), pencarian 10 hasil, autoplay lagu terkait dari YouTube Mix.
+- **Link Spotify**: lagu, album, dan playlist publik (maksimal 100 lagu per link, batas halaman embed Spotify). Audio Spotify dilindungi DRM, jadi tiap lagu diputar dari video YouTube yang paling cocok judul, artis, dan durasinya. Tidak perlu API key.
+- **Playlist tersimpan**: simpan playlist per pengguna (maksimal 25 playlist, 200 lagu per playlist) dari link YouTube/Spotify, dari antrean sekarang, atau lagu per lagu. Tombol ❤️ di player menyimpan lagu ke playlist *Favorit*. Data disimpan di SQLite `data/stellar.db`.
 - **Media player**: kartu gambar dengan cover, warna aksen dari cover, progress bar yang diperbarui berkala, dan tombol ⏮ ⏯ ⏭ ⏹ 🔀 🔁 🔉 🔊 ♾ 🎤 📜 ➕ serta pilihan filter audio. Tombol tetap berfungsi setelah bot restart.
 - **Kontrol lengkap**: seek, maju/mundur, replay, previous, loop lagu/antrean, volume 0–150%, filter (bass boost, nightcore, vaporwave, 8D, karaoke/kurangi vokal), atur antrean (remove, move, shuffle, clear, skipto).
 - **Lirik & karaoke** (fitur extension Stellar + sumber tambahan): Smart Search mencari ke semua sumber sekaligus, yaitu LRCLIB, [syncedlyrics](https://github.com/moehmeni/syncedlyrics) (Musixmatch, NetEase), [Megalobiz](https://megalobiz.com/developers), [Better Lyrics](https://docs.betterlyrics.org/) (+ Kugou), YouTube Music ([ytmusicapi](https://ytmusicapi.readthedocs.io/)), Genius ([LyricsGenius](https://github.com/johnwmillr/LyricsGenius)), subtitle video YouTube (cara [YouTube-to-Synced-Lyrics](https://github.com/SharnavM/YouTube-to-Synced-Lyrics), lewat yt-dlp), dan MusicBrainz. Semua hasil masuk satu dropdown, paling atas yang paling mirip judul, artis, dan durasi lagu. Pencarian manual punya pilihan sumber di atas dropdown hasil. Juga ada tanda SYNC, karaoke ON/OFF, offset ±0.5 detik, romaji di bawah baris Jepang, lirik plain dan instrumental, otomatis mencari ulang saat lagu berganti.
@@ -23,6 +25,9 @@ Bot Discord musik dan karaoke. Memutar lagu dan playlist YouTube, punya media pl
 | `volume <0-150>` · `loop [off/track/queue]` · `autoplay` · `filter <nama>` | Pengaturan pemutaran |
 | `queue` · `remove <no>` · `move <dari> <ke>` · `shuffle` · `clear` | Kelola antrean |
 | `nowplaying` | Pindahkan media player ke bawah chat |
+| `playlist` · `playlist play <nama> [acak]` · `playlist show <nama>` | Lihat dan putar playlist tersimpan |
+| `playlist create <nama> [link]` · `playlist save <nama>` · `playlist add <nama> [lagu]` | Buat dan isi playlist |
+| `playlist remove <nama> <no>` · `playlist rename <nama> <baru>` · `playlist delete <nama>` | Kelola playlist |
 | `lyrics [judul]` | Panel lirik + romaji (lagu saat ini atau cari judul) |
 | `karaoke` | Panel karaoke yang berjalan mengikuti lagu |
 | `help` | Daftar perintah |
@@ -34,8 +39,10 @@ main.py                    entry point
 stellar/
   bot.py                   kelas bot: player per server, media player, panel lirik, voice
   config.py · checks.py    pengaturan .env dan pengecekan perintah
-  cogs/                    perintah (slash + st.): playback, queue, lyrics, general
+  playlists.py             penyimpanan playlist per pengguna (SQLite)
+  cogs/                    perintah (slash + st.): playback, queue, playlists, lyrics, general
   music/                   player.py (YouTube, antrean, filter) · ui.py (kartu dan tombol)
+                           spotify.py (baca link Spotify, dicocokkan ke YouTube)
   lyrics/                  client.py (Smart Search) · matching.py (pembersihan judul, skor)
                            models.py · ui.py (panel karaoke)
     sources/               lrclib · synced · megalobiz · betterlyrics · ytmusic · genius

@@ -250,6 +250,7 @@ class PlayerView(discord.ui.LayoutView):
         actions = discord.ui.ActionRow(
             _Control("lyrics", emoji="🎤", label="Lirik & Karaoke"),
             _Control("add", emoji="➕", label="Tambah lagu"),
+            _Control("like", emoji="❤️", label="Favorit"),
         )
         filters = discord.ui.ActionRow(_FilterSelect(player.filter if player else None))
 
@@ -376,6 +377,33 @@ async def _h_add(interaction: discord.Interaction) -> None:
         await interaction.response.send_modal(AddSongModal())
 
 
+async def _h_like(interaction: discord.Interaction) -> None:
+    """Save the current song to the presser's own "Favorit" playlist."""
+    from ..playlists import FAVORITES, PlaylistError
+    bot: "Stellar" = interaction.client  # type: ignore[assignment]
+    player = bot.players.get(interaction.guild.id) if interaction.guild else None
+    track = player.current if player else None
+    if not track:
+        await interaction.response.send_message(embed=theme.warning("Tidak ada lagu yang sedang diputar."),
+                                                ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    title = _short(track.title, 60)
+    try:
+        _, added = await bot.playlists.add(interaction.user.id, FAVORITES, [track], create=True, unique=True)
+    except PlaylistError as exc:
+        await interaction.followup.send(embed=theme.error(str(exc), "Hapus beberapa lagu dengan `/playlist remove`."),
+                                        ephemeral=True)
+        return
+    if not added:
+        await interaction.followup.send(embed=theme.notice(
+            f"❤️ **{title}** sudah ada di playlist **{FAVORITES}**.", hint="Putar dengan `/playlist play Favorit`."),
+            ephemeral=True)
+        return
+    await interaction.followup.send(embed=theme.success(f"❤️ **{title}** disimpan ke playlist **{FAVORITES}**."),
+                                    ephemeral=True)
+
+
 def _toggle_autoplay(player: GuildPlayer) -> None:
     player.autoplay = not player.autoplay
 
@@ -387,13 +415,13 @@ HANDLERS = {
     "voldown": _simple(lambda p: p.set_volume(round(p.volume * 100) - 10)),
     "volup": _simple(lambda p: p.set_volume(round(p.volume * 100) + 10)),
     "autoplay": _simple(_toggle_autoplay),
-    "lyrics": _h_lyrics, "queue": _h_queue, "add": _h_add,
+    "lyrics": _h_lyrics, "queue": _h_queue, "add": _h_add, "like": _h_like,
 }
 
 
 class AddSongModal(discord.ui.Modal, title="Tambah lagu ke antrean"):
-    query = discord.ui.TextInput(label="Judul lagu, URL YouTube, atau playlist",
-                                 placeholder="mis. YOASOBI Idol atau https://youtube.com/playlist?list=…",
+    query = discord.ui.TextInput(label="Judul lagu, atau link YouTube/Spotify",
+                                 placeholder="mis. YOASOBI Idol atau https://open.spotify.com/playlist/…",
                                  max_length=300)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:

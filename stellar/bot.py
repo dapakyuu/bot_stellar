@@ -19,21 +19,25 @@ from . import theme
 from .config import ALONE_TIMEOUT, GUILD_ID, PREFIX
 from .lyrics.client import LyricsClient
 from .lyrics.ui import LyricsPanel
+from .music import spotify
 from .music.player import MAX_QUEUE, GuildPlayer, Track, extract_tracks, fmt_time
 from .music.ui import PlayerView, finished_view, render_card
+from .playlists import PlaylistStore
 
 log = logging.getLogger("stellar")
 
-COGS = ("stellar.cogs.playback", "stellar.cogs.queue", "stellar.cogs.lyrics", "stellar.cogs.general")
+COGS = ("stellar.cogs.playback", "stellar.cogs.queue", "stellar.cogs.playlists", "stellar.cogs.lyrics",
+        "stellar.cogs.general")
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
 
 
 def is_allowed_query(query: str) -> bool:
-    """Plain text becomes a YouTube search; URLs must point to YouTube."""
+    """Plain text becomes a YouTube search; URLs must point to YouTube or Spotify."""
     query = query.strip()
     if not re.match(r"^[a-z][a-z0-9+.-]*://", query, re.I):
-        return not query.lower().startswith(("ytsearch", "file:"))  # block yt-dlp prefixes
-    return (urlparse(query).hostname or "").lower() in YOUTUBE_HOSTS
+        # block yt-dlp prefixes and the internal "match:" marker
+        return not query.lower().startswith(("ytsearch", "file:", "match:"))
+    return (urlparse(query).hostname or "").lower() in YOUTUBE_HOSTS or spotify.is_spotify(query)
 
 
 class Stellar(commands.Bot):
@@ -48,6 +52,7 @@ class Stellar(commands.Bot):
         self.lyrics_panels: dict[int, LyricsPanel] = {}
         self.session: Optional[aiohttp.ClientSession] = None
         self.lyrics: LyricsClient  # set in setup_hook
+        self.playlists = PlaylistStore()
         self._connect_locks: dict[int, asyncio.Lock] = {}
         self._reconnecting: set[int] = set()
 
@@ -73,6 +78,7 @@ class Stellar(commands.Bot):
             await panel.close()
         if self.session:
             await self.session.close()
+        self.playlists.close()
         await super().close()
 
     def get_player(self, guild: discord.Guild) -> GuildPlayer:
@@ -220,11 +226,34 @@ class Stellar(commands.Bot):
         if guild.voice_client:
             await guild.voice_client.disconnect(force=True)
 
+    async def load_tracks(self, query: str, limit: int, member: discord.abc.User
+                          ) -> tuple[Optional[str], list[Track]]:
+        """YouTube URL, playlist or search, or a Spotify track/album/playlist link.
+        Raises SpotifyError or a yt-dlp error."""
+        name = getattr(member, "display_name", member.name)
+        if spotify.is_spotify(query):
+            assert self.session
+            return await spotify.fetch_tracks(self.session, query, limit, name, member.id)
+        return await extract_tracks(query, limit, name, member.id)
+
     async def enqueue(self, guild: discord.Guild, member: discord.Member, channel, query: str,
                       front: bool = False) -> discord.Embed:
         """Shared by /play, /playnext, the search menu and the Add song button."""
         if not is_allowed_query(query):
-            return theme.error("Link itu tidak didukung.", "Pakai link YouTube (youtube.com / youtu.be) atau ketik judul lagunya.")
+            return theme.error("Link itu tidak didukung.",
+                               "Pakai link YouTube atau Spotify (lagu, album, playlist), atau ketik judul lagunya.")
+        return await self._enqueue(guild, member, channel, front,
+                                   lambda space: self.load_tracks(query.strip(), space, member), query)
+
+    async def enqueue_tracks(self, guild: discord.Guild, member: discord.Member, channel, tracks: list[Track],
+                             label: str, front: bool = False) -> discord.Embed:
+        """Queue tracks that are already known, e.g. from a saved playlist."""
+        async def load(space: int) -> tuple[Optional[str], list[Track]]:
+            return label, tracks[:space]
+        return await self._enqueue(guild, member, channel, front, load, label)
+
+    async def _enqueue(self, guild: discord.Guild, member: discord.Member, channel, front: bool,
+                       load, query: str) -> discord.Embed:
         if not await self.connect_to(member):
             return theme.error("Stellar tidak bisa masuk ke voice channel kamu.",
                                "Masuk ke voice channel dulu. Kalau Stellar sedang dipakai di channel lain, gabung ke sana.")
@@ -234,7 +263,9 @@ class Stellar(commands.Bot):
         if space <= 0:
             return theme.warning(f"Antrean penuh (maksimum {MAX_QUEUE} lagu).", "Hapus beberapa lagu dengan `/remove` atau `/clear`.")
         try:
-            playlist, tracks = await extract_tracks(query.strip(), space, member.display_name, member.id)
+            playlist, tracks = await load(space)
+        except spotify.SpotifyError as exc:
+            return theme.error(str(exc), "Pastikan link Spotify-nya publik, lalu coba lagi.")
         except Exception as exc:
             log.info("Extraction failed for %r: %s", query, exc)
             return theme.error("YouTube tidak dapat memproses permintaan itu.",

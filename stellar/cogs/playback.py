@@ -20,15 +20,15 @@ class Playback(commands.Cog):
     def __init__(self, bot: "Stellar") -> None:
         self.bot = bot
 
-    @commands.hybrid_command(name="play", aliases=["p"], description="Putar lagu/playlist YouTube atau cari dengan judul.")
-    @app_commands.describe(query="Judul lagu, URL YouTube, atau URL playlist")
+    @commands.hybrid_command(name="play", aliases=["p"], description="Putar lagu/playlist YouTube atau Spotify, atau cari dengan judul.")
+    @app_commands.describe(query="Judul lagu, atau link lagu/album/playlist YouTube atau Spotify")
     @in_voice()
     async def play(self, ctx: commands.Context, *, query: str) -> None:
         await ctx.defer()
         await ctx.send(embed=await self.bot.enqueue(ctx.guild, ctx.author, ctx.channel, query))
 
     @commands.hybrid_command(name="playnext", aliases=["pn"], description="Tambahkan lagu agar diputar setelah lagu ini.")
-    @app_commands.describe(query="Judul lagu, URL YouTube, atau URL playlist")
+    @app_commands.describe(query="Judul lagu, atau link YouTube/Spotify")
     @in_voice()
     async def playnext(self, ctx: commands.Context, *, query: str) -> None:
         await ctx.defer()

@@ -20,8 +20,8 @@ ACCENT = theme.BRAND
 # (name, arguments, what it does, example arguments)
 CATEGORIES = {
     "play": ("🎵", "Putar Musik", "Mulai memutar dan menambah lagu", [
-        ("play", "<judul / URL / playlist>", "Putar lagu atau playlist YouTube. Kalau sudah ada yang diputar, "
-         "lagu masuk ke antrean.", "yoasobi idol"),
+        ("play", "<judul / URL / playlist>", "Putar lagu, album, atau playlist YouTube/Spotify. Kalau sudah ada "
+         "yang diputar, lagu masuk ke antrean.", "yoasobi idol"),
         ("playnext", "<judul / URL>", "Sisipkan lagu tepat setelah lagu yang sedang diputar.", "lemon kenshi yonezu"),
         ("search", "<kata kunci>", "Tampilkan 10 hasil YouTube, lalu pilih dari menu.", "lofi hip hop"),
         ("join", "", "Panggil bot ke voice channel kamu.", ""),
@@ -53,6 +53,21 @@ CATEGORIES = {
         ("move", "<dari> <ke>", "Pindahkan posisi lagu di antrean.", "5 1"),
         ("shuffle", "", "Acak urutan antrean.", ""),
         ("clear", "", "Kosongkan antrean tanpa menghentikan lagu sekarang.", ""),
+    ]),
+    "playlist": ("💾", "Playlist Tersimpan", "Simpan playlist sendiri, putar kapan saja", [
+        ("playlist", "", f"Lihat semua playlist kamu. Di `{PREFIX}pl`, nama berspasi ditulis dalam tanda kutip: "
+         f'`{PREFIX}pl play "Malam Minggu"`.', ""),
+        ("playlist play", "<nama> [acak]", f"Putar playlist tersimpan. Acak: pilih True di slash, atau tambahkan "
+         f"`yes` di `{PREFIX}pl play`.", "Favorit yes"),
+        ("playlist show", "<nama>", "Lihat isi playlist, lengkap dengan tombol Putar dan Acak.", "Favorit"),
+        ("playlist create", "<nama> [link]", "Buat playlist kosong, atau salin dari link playlist/album "
+         "YouTube atau Spotify.", "Santai https://open.spotify.com/playlist/…"),
+        ("playlist save", "<nama>", "Simpan lagu sekarang + seluruh antrean sebagai playlist baru.", '"Malam Minggu"'),
+        ("playlist add", "<nama> [lagu]", "Tambah lagu ke playlist. Kosongkan lagu untuk menyimpan lagu yang "
+         "sedang diputar. Tombol ❤️ di player menyimpan ke playlist Favorit.", "Favorit lemon kenshi yonezu"),
+        ("playlist remove", "<nama> <nomor>", "Hapus satu lagu dari playlist.", "Favorit 3"),
+        ("playlist rename", "<nama> <nama baru>", "Ganti nama playlist.", "Santai Santai Sore"),
+        ("playlist delete", "<nama>", "Hapus playlist (ada konfirmasi).", "Santai"),
     ]),
     "lyrics": ("🎤", "Lirik & Karaoke", "Lirik, romaji, dan karaoke", [
         ("lyrics", "[judul]", "Buka panel lirik + romaji untuk lagu sekarang, atau cari judul lain. "

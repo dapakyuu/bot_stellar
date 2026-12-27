@@ -20,6 +20,8 @@ services:
     volumes:
       # Optional: put cookies.txt here and set YTDL_COOKIES=/app/cookies/cookies.txt
       - ./cookies:/app/cookies
+      # Saved playlists (SQLite). Keep this folder: it holds every user's playlists.
+      - ./data:/app/data
     depends_on:
       - bgutil-provider
 

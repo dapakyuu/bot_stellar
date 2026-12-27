@@ -23,6 +23,9 @@ MAX_QUEUE = int(os.getenv("MAX_QUEUE_SIZE", "200"))
 DEFAULT_VOLUME = int(os.getenv("DEFAULT_VOLUME", "80"))
 IDLE_TIMEOUT = int(os.getenv("IDLE_TIMEOUT", "300"))
 STREAM_TTL = 3 * 3600  # YouTube stream URLs expire after about 6 hours.
+# Track.url prefix for a song known only by name (e.g. from Spotify): it is
+# matched to a YouTube video right before it plays.
+PENDING = "match:"
 
 YTDL_BASE = {
     "format": "bestaudio/best",
@@ -87,6 +90,16 @@ class Track:
     stream_url: str = ""
     stream_expires: float = 0.0
     stream_headers: str = ""  # ffmpeg -headers value from yt-dlp
+    spotify: bool = False     # metadata from Spotify: keep it over YouTube's
+
+    SAVED = ("url", "title", "duration", "uploader", "thumbnail", "video_id", "song", "artist", "spotify")
+
+    def to_dict(self) -> dict:
+        return {key: getattr(self, key) for key in self.SAVED}
+
+    @classmethod
+    def from_dict(cls, data: dict, requester: str = "", requester_id: int = 0) -> "Track":
+        return cls(**{k: data[k] for k in cls.SAVED if k in data}, requester=requester, requester_id=requester_id)
 
 
 _YT_ID = re.compile(r"^[\w-]{11}$")
@@ -142,27 +155,55 @@ async def search_tracks(query: str, count: int = 5) -> list[Track]:
     return tracks
 
 
+async def match_candidates(track: Track) -> list[Track]:
+    """YouTube videos for a PENDING track, best first: results whose length is
+    within 15 s of the original, then the rest in search order."""
+    query = track.url.removeprefix(PENDING)
+    _, found = await extract_tracks(f"ytsearch5:{query} audio", 5)
+    if not found:
+        raise RuntimeError("Lagu ini tidak ditemukan di YouTube.")
+    def close(t: Track) -> bool:
+        return bool(track.duration and t.duration and abs(t.duration - track.duration) <= 15)
+    return [t for t in found if close(t)] + [t for t in found if not close(t)]
+
+
 async def resolve_stream(track: Track) -> str:
     if track.stream_url and time.time() < track.stream_expires:
         return track.stream_url
 
-    def run():
+    def run(url: str):
         with yt_dlp.YoutubeDL(ytdl_options(noplaylist=True)) as ydl:
-            info = ydl.extract_info(track.url, download=False)
+            info = ydl.extract_info(url, download=False)
             if info.get("entries"):
                 info = next(e for e in info["entries"] if e)
             # Cookies (from YTDL_COOKIES) are not in http_headers; ffmpeg needs them too.
             info["_cookie_header"] = ydl.cookiejar.get_cookie_header(info["url"])
             return info
 
-    data = await asyncio.to_thread(run)
-    track.title = data.get("title") or track.title
+    if track.url.startswith(PENDING):
+        # Try the next match when one is age- or region-restricted; the track
+        # keeps its PENDING url until a video actually works.
+        candidates, data, error = await match_candidates(track), None, None
+        for candidate in candidates[:3]:
+            try:
+                data = await asyncio.to_thread(run, candidate.url)
+            except Exception as exc:  # yt-dlp raises many error types
+                error = exc
+                continue
+            track.url = candidate.url
+            break
+        if data is None:
+            raise error or RuntimeError("Lagu ini tidak ditemukan di YouTube.")
+    else:
+        data = await asyncio.to_thread(run, track.url)
+    if not track.spotify:
+        track.title = data.get("title") or track.title
+        track.uploader = data.get("uploader") or data.get("channel") or track.uploader
+        track.song = data.get("track") or track.song
+        track.artist = data.get("artist") or data.get("creator") or track.artist
     track.duration = int(data["duration"]) if data.get("duration") else track.duration
-    track.uploader = data.get("uploader") or data.get("channel") or track.uploader
     track.thumbnail = data.get("thumbnail") or track.thumbnail
     track.video_id = data.get("id") if _YT_ID.match(str(data.get("id") or "")) else track.video_id
-    track.song = data.get("track") or track.song
-    track.artist = data.get("artist") or data.get("creator") or track.artist
     captions = {lang: fmt["url"] for lang, fmts in (data.get("subtitles") or {}).items()
                 if lang != "live_chat" for fmt in fmts if fmt.get("ext") == "json3" and fmt.get("url")}
     original = (data.get("language") or "").split("-")[0]
