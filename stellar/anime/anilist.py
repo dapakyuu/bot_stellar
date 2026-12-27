@@ -40,6 +40,18 @@ class AniList:
         return next((item for item in data["Page"]["media"]
                      if adult is None or item.get("isAdult") is adult), None)
 
+    async def schedule(self, start: int, end: int, adult: bool, *, media_id: int | None = None) -> list[dict]:
+        data = await self.query("""
+            query($start:Int!, $end:Int!, $id:Int) {
+                Page(page:1, perPage:50) {
+                    airingSchedules(airingAt_greater:$start, airingAt_lesser:$end, mediaId:$id, sort:TIME) {
+                        id episode airingAt media { id isAdult title { english romaji } }
+                    }
+                }
+            }
+            """, start=start - 1, end=end, id=media_id)
+        return [row for row in data["Page"]["airingSchedules"] if visible(row.get("media") or {}, adult)]
+
     async def pool(self, page: int, kind: str) -> list[dict]:
         data = await self.query("""
             query($page:Int!, $kind:MediaType!) {

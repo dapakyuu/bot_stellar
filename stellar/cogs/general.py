@@ -85,10 +85,13 @@ CATEGORIES = {
         ("manga continue", "", "Lanjutkan dari halaman terakhir yang kamu baca.", ""),
         ("manga follow", "[judul]", "Ikuti judul lewat tombol 🔔 supaya dikabari saat ada chapter baru. "
          "Kosongkan judul untuk melihat daftar yang kamu ikuti.", ""),
+        ("bacaan", "<ingin / sedang / selesai> [judul]", "Lihat daftar bacaan atau tambahkan judul dari MangaDex.", ""),
     ]),
     "anime": ("🎬", "Anime", "Informasi, jadwal, dan pencarian adegan", [
         ("anime", "<judul> [dewasa]", "Lihat judul, status, studio, dan sinopsis anime. Beri tanda kutip pada judul berspasi.", '"One Piece"'),
         ("animesong", "<judul>", "Lihat lagu OP/ED, artis, dan tautan AnimeThemes.", "One Piece"),
+        ("airing", "[hari / minggu]", "Lihat jadwal tayang dalam WIB.", "minggu"),
+        ("animeremind", "[aktif / mati / daftar] [judul]", "Kelola pengingat episode per pengguna.", "aktif One Piece"),
     ]),
     "komunitas": ("🎲", "Kuis & Koleksi", "Tebak judul, kumpulkan kartu, dan simpan profil", [
         ("animequiz", "", "Tebak anime dari judul lagu OP/ED dalam 45 detik.", ""),

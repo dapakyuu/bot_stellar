@@ -38,6 +38,8 @@ Bot Discord musik dan karaoke. Memutar lagu dan playlist YouTube atau Spotify, m
 | `manga continue` · `manga follow [judul]` | Lanjut baca, ikuti chapter baru |
 | `anime <judul> [dewasa]` · `animesong <judul>` | Info AniList serta daftar lagu OP/ED dan tautan AnimeThemes |
 | `animequiz` · `mangaquiz [cover / karakter]` · `quizscore` | Kuis judul lagu, sampul, dan karakter dengan skor per server |
+| `airing [hari / minggu]` · `animeremind [aktif / mati / daftar] [judul]` | Jadwal WIB dan pengingat episode di kanal server |
+| `bacaan <ingin / sedang / selesai> [judul]` | Daftar bacaan pribadi dari katalog MangaDex |
 | `help` | Daftar perintah |
 
 Untuk mengaktifkan perintah nHentai di instalasi Docker, jalankan `docker compose up -d --build stellar`. Untuk instalasi lokal, pasang `requirements.txt` di virtual environment bot.

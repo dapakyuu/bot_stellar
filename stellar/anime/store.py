@@ -17,6 +17,14 @@ class AnimeStore:
                 guild_id INTEGER NOT NULL, user_id INTEGER NOT NULL, points INTEGER NOT NULL,
                 PRIMARY KEY (guild_id, user_id)
             );
+            CREATE TABLE IF NOT EXISTS anime_reminders (
+                user_id INTEGER NOT NULL, media_id INTEGER NOT NULL, channel_id INTEGER NOT NULL,
+                since INTEGER NOT NULL, adult INTEGER NOT NULL, PRIMARY KEY (user_id, media_id)
+            );
+            CREATE TABLE IF NOT EXISTS manga_reading_list (
+                user_id INTEGER NOT NULL, manga_id TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL,
+                PRIMARY KEY (user_id, manga_id)
+            );
         """)
         self.lock = asyncio.Lock()
 
@@ -45,3 +53,28 @@ class AnimeStore:
     async def scores(self, guild: int):
         return await self._run("SELECT user_id, points FROM quiz_scores WHERE guild_id = ? "
                                "ORDER BY points DESC, user_id LIMIT 10", (guild,))
+
+    async def remind(self, user: int, media: int, channel: int, since: int, adult: bool) -> None:
+        await self._run("INSERT INTO anime_reminders VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET "
+                        "channel_id = excluded.channel_id, adult = excluded.adult", (user, media, channel, since, adult))
+
+    async def unremind(self, user: int, media: int) -> None:
+        await self._run("DELETE FROM anime_reminders WHERE user_id = ? AND media_id = ?", (user, media))
+
+    async def reminders(self, user: int | None = None):
+        if user is None:
+            return await self._run("SELECT user_id, media_id, channel_id, since, adult FROM anime_reminders", ())
+        return await self._run("SELECT media_id, channel_id FROM anime_reminders WHERE user_id = ?", (user,))
+
+    async def claim_reminder(self, user: int, media: int, channel: int, when: int) -> bool:
+        return bool(await self._run(
+            "UPDATE anime_reminders SET since = ? WHERE user_id = ? AND media_id = ? AND channel_id = ? AND since < ?",
+            (when, user, media, channel, when)))
+
+    async def read_status(self, user: int, manga_id: str, title: str, status: str) -> None:
+        await self._run("INSERT INTO manga_reading_list VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET "
+                        "title = excluded.title, status = excluded.status", (user, manga_id, title, status))
+
+    async def reading(self, user: int, status: str):
+        return await self._run("SELECT manga_id, title FROM manga_reading_list WHERE user_id = ? AND status = ? "
+                               "ORDER BY title COLLATE NOCASE", (user, status))

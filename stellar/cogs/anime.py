@@ -71,7 +71,11 @@ class AnimeCog(commands.Cog):
         self.store = AnimeStore()
         self.rounds: dict[int, QuizRound | None] = {}
 
+    async def cog_load(self) -> None:
+        self.check_reminders.start()
+
     async def cog_unload(self) -> None:
+        self.check_reminders.cancel()
         for round_ in self.rounds.values():
             if round_ and round_.timer:
                 round_.timer.cancel()
@@ -128,6 +132,115 @@ class AnimeCog(commands.Cog):
         view.add_item(discord.ui.Container(discord.ui.TextDisplay(f"### OP/ED · {short(title(anime), 140)}"),
                                            discord.ui.ActionRow(menu), accent_colour=theme.BRAND))
         view.message = await ctx.send(view=view)
+
+    @commands.hybrid_command(description="Lihat jadwal anime dalam WIB.")
+    async def airing(self, ctx: commands.Context, periode: Literal["hari", "minggu"] = "hari") -> None:
+        await ctx.defer()
+        start = datetime.now(WIB).replace(hour=0, minute=0, second=0, microsecond=0)
+        if periode == "minggu":
+            start -= timedelta(days=start.weekday())
+        end = start + timedelta(days=7 if periode == "minggu" else 1)
+        rows = await self.api.schedule(int(start.timestamp()), int(end.timestamp()), age_restricted(ctx.channel))
+        lines = []
+        for row in rows[:15]:
+            when = datetime.fromtimestamp(row["airingAt"], WIB).strftime("%d/%m %H:%M")
+            lines.append(f"- `{when}` {media_link(row['media'])} · Ep. {row['episode']}")
+        body = "\n".join(lines) or "Belum ada jadwal yang tersedia."
+        if len(rows) > 15:
+            body += "\n-# Menampilkan 15 jadwal pertama."
+        await ctx.send(view=theme.card(f"### Jadwal {periode} ini · WIB\n{body}"))
+
+    @commands.hybrid_command(description="Aktifkan atau matikan pengingat episode anime di kanal ini.")
+    @commands.guild_only()
+    async def animeremind(self, ctx: commands.Context, aksi: Literal["aktif", "mati", "daftar"] = "daftar",
+                          *, judul: str = "") -> None:
+        await ctx.defer(ephemeral=True)
+        if aksi == "daftar":
+            rows = await self.store.reminders(ctx.author.id)
+            ids = [f"`{media}`" for media, _ in rows[:20]]
+            await ctx.send(view=theme.card("### ID AniList yang diikuti\n" + (" · ".join(ids) or "Belum ada pengingat.")),
+                           ephemeral=True)
+            return
+        media_id = int(judul) if aksi == "mati" and re.fullmatch(r"[0-9]{1,9}", judul) else None
+        media = await self._find(ctx, judul) if media_id is None else None
+        if media:
+            media_id = media["id"]
+        elif aksi == "aktif" or media_id is None:
+            raise ServiceError("Anime tidak ditemukan. Masukkan judul atau ID untuk mematikan pengingat.")
+        if aksi == "aktif":
+            existing = await self.store.reminders(ctx.author.id)
+            if len(existing) >= 20 and all(media_id != row[0] for row in existing):
+                raise ServiceError("Batas pengingat adalah 20 anime.")
+            await self.store.remind(ctx.author.id, media_id, ctx.channel.id, int(time.time()), bool(media["isAdult"]))
+        else:
+            await self.store.unremind(ctx.author.id, media_id)
+        await ctx.send(embed=theme.success(f"Pengingat anime {media_id} {'diaktifkan' if aksi == 'aktif' else 'dimatikan'}."),
+                       ephemeral=True)
+
+    @tasks.loop(minutes=30)
+    async def check_reminders(self) -> None:
+        groups = defaultdict(list)
+        for user, media, channel, since, adult in await self.store.reminders():
+            groups[media].append((user, channel, since, adult))
+        now = int(time.time())
+        for media, subscribers in groups.items():
+            start = max(now - 7 * 86400, min(since for _, _, since, _ in subscribers) + 1)
+            try:
+                rows = await self.api.schedule(start, now + 1, True, media_id=media)
+            except ServiceError as exc:
+                log.info("Episode reminder postponed: %s", exc)
+                break
+            for row in rows:
+                for user, channel_id, since, adult in subscribers:
+                    channel = self.bot.get_channel(channel_id)
+                    if (not channel or row["airingAt"] <= since
+                            or not visible(row["media"], adult and age_restricted(channel))):
+                        continue
+                    if not await self.store.claim_reminder(user, media, channel_id, row["airingAt"]):
+                        continue
+                    try:
+                        await channel.send(
+                            f"<@{user}> {media_link(row['media'])} · Episode {row['episode']} sudah dijadwalkan tayang.",
+                            allowed_mentions=discord.AllowedMentions(users=[discord.Object(id=user)]))
+                    except discord.HTTPException as exc:
+                        log.info("Unable to send episode reminder: %s", exc)
+
+    @check_reminders.before_loop
+    async def wait_ready(self) -> None:
+        await self.bot.wait_until_ready()
+
+    @commands.hybrid_command(description="Lihat atau ubah daftar bacaan dari MangaDex.")
+    async def bacaan(self, ctx: commands.Context, status: ReadingStatus, *, judul: str = "") -> None:
+        await ctx.defer(ephemeral=True)
+        if not judul.strip():
+            rows = await self.store.reading(ctx.author.id, status)
+            lines = "\n".join(f"- [{short(name, 120)}](https://mangadex.org/title/{id_})" for id_, name in rows[:15])
+            await ctx.send(view=theme.card(f"### {READING_STATUS[status]}\n{lines or 'Daftar ini masih kosong.'}"),
+                           ephemeral=True)
+            return
+        manga = self.bot.get_cog("MangaCog")
+        candidates = await manga.api.search(judul)
+        if not candidates:
+            raise ServiceError("Judul tidak ditemukan di MangaDex.")
+        view = theme.TimeoutLayout(owner_id=ctx.author.id)
+        menu = discord.ui.Select(placeholder="Pilih judul untuk disimpan", options=[
+            discord.SelectOption(label=item.title[:100], value=str(i)) for i, item in enumerate(candidates[:15])
+        ])
+
+        async def save(interaction: discord.Interaction) -> None:
+            await interaction.response.defer()
+            if view.is_finished():
+                return
+            view.stop()
+            item = candidates[int(menu.values[0])]
+            await self.store.read_status(interaction.user.id, item.id, item.title, status)
+            await interaction.edit_original_response(
+                view=theme.card(f"**{short(item.title, 120)}** disimpan di **{READING_STATUS[status]}**.", theme.SUCCESS))
+
+        menu.callback = save
+        view.add_item(discord.ui.Container(discord.ui.TextDisplay(f"### {READING_STATUS[status]}"),
+                                           discord.ui.ActionRow(menu), accent_colour=theme.BRAND))
+        view.message = await ctx.send(view=view, ephemeral=True)
 
     @commands.hybrid_command(description="Tebak anime dari judul lagu OP/ED.")
     @commands.guild_only()
