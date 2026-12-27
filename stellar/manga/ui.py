@@ -122,14 +122,16 @@ class TitleView(Screen):
         self.page = 0
 
     @classmethod
-    async def open(cls, cog: "MangaCog", owner_id: int, manga_id: str) -> "TitleView":
+    async def open(cls, cog: "MangaCog", owner_id: int, manga_id: str, lang: str | None = None) -> "TitleView":
         view = cls(cog, owner_id, await cog.api.manga(manga_id))
         view.cover, *found = await asyncio.gather(
             view.api.cover(view.manga), *(view.api.chapters(manga_id, lang) for lang in LANGS))
         view.chapters = dict(zip(LANGS, found))
         view.progress = next((p for p in await view.store.history(owner_id) if p.manga_id == manga_id), None)
         view.following = any(f.manga_id == manga_id for f in await view.store.follows(owner_id))
-        if view.progress and view.chapters.get(view.progress.lang):
+        if lang and view.chapters.get(lang):
+            view.lang = lang
+        elif view.progress and view.chapters.get(view.progress.lang):
             view.lang = view.progress.lang
         else:
             view.lang = next((lang for lang, chapters in view.chapters.items() if chapters), "en")

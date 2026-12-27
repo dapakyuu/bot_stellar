@@ -14,6 +14,7 @@ from typing import Literal
 from urllib.parse import quote
 
 import discord
+from discord import app_commands
 from discord.ext import commands, tasks
 
 from .. import theme
@@ -95,9 +96,33 @@ class AnimeCog(commands.Cog):
         if not name.strip():
             raise ServiceError("Masukkan judul yang ingin dicari.")
         adult = True if adult_only else None if allowed else False
-        return await self.api.search(name, kind, adult)
+        token = re.fullmatch(r"anilist:([1-9][0-9]{0,8})", name.strip())
+        return await self.api.search(name, kind, adult, media_id=int(token[1]) if token else None)
+
+    async def _anime_choices(self, interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
+        query = current.strip()
+        if len(query) < 2:
+            return []
+        allowed = age_restricted(interaction.channel)
+        adult_only = getattr(interaction.namespace, "dewasa", False) is True
+        if adult_only and not allowed:
+            return []
+        try:
+            async with asyncio.timeout(2.4):
+                rows = await self.api.suggestions(query, True if adult_only else None if allowed else False)
+        except (ServiceError, TimeoutError):
+            return []
+        choices = []
+        for item in rows:
+            year = (item.get("startDate") or {}).get("year")
+            details = " · ".join(str(value) for value in (year, item.get("format")) if value)
+            suffix = f" ({details}, #{item['id']})" if details else f" (#{item['id']})"
+            label = title(item)[:100 - len(suffix)] + suffix
+            choices.append(app_commands.Choice(name=label, value=f"anilist:{item['id']}"))
+        return choices
 
     @commands.hybrid_command(description="Cari informasi anime di AniList.")
+    @app_commands.autocomplete(judul=_anime_choices)
     async def anime(self, ctx: commands.Context, judul: str, dewasa: bool = False) -> None:
         await ctx.defer()
         media = await self._find(ctx, judul, adult_only=dewasa)
@@ -115,6 +140,7 @@ class AnimeCog(commands.Cog):
         await ctx.send(view=image_card(text, (media.get("coverImage") or {}).get("large")))
 
     @commands.hybrid_command(description="Lihat lagu pembuka dan penutup sebuah anime.")
+    @app_commands.autocomplete(judul=_anime_choices)
     async def animesong(self, ctx: commands.Context, *, judul: str) -> None:
         await ctx.defer()
         anime = await self._find(ctx, judul)
@@ -158,14 +184,19 @@ class AnimeCog(commands.Cog):
 
     @commands.hybrid_command(description="Aktifkan atau matikan pengingat episode anime di kanal ini.")
     @commands.guild_only()
+    @app_commands.autocomplete(judul=_anime_choices)
     async def animeremind(self, ctx: commands.Context, aksi: Literal["aktif", "mati", "daftar"] = "daftar",
                           *, judul: str = "") -> None:
         await ctx.defer(ephemeral=True)
         if aksi == "daftar":
             rows = await self.store.reminders(ctx.author.id)
-            ids = [f"`{media}`" for media, _ in rows[:20]]
-            await ctx.send(view=theme.card("### ID AniList yang diikuti\n" + (" · ".join(ids) or "Belum ada pengingat.")),
-                           ephemeral=True)
+            try:
+                names = await self.api.reminder_titles([media for media, _ in rows[:20]],
+                                                        age_restricted(ctx.channel)) if rows else {}
+            except ServiceError:
+                names = {}
+            view = self._reminder_view(ctx.author.id, rows, names)
+            view.message = await ctx.send(view=view, ephemeral=True)
             return
         media_id = int(judul) if aksi == "mati" and re.fullmatch(r"[0-9]{1,9}", judul) else None
         media = await self._find(ctx, judul) if media_id is None else None
@@ -180,8 +211,43 @@ class AnimeCog(commands.Cog):
             await self.store.remind(ctx.author.id, media_id, ctx.channel.id, int(time.time()), bool(media["isAdult"]))
         else:
             await self.store.unremind(ctx.author.id, media_id)
-        await ctx.send(embed=theme.success(f"Pengingat anime {media_id} {'diaktifkan' if aksi == 'aktif' else 'dimatikan'}."),
+        label = short(title(media), 120) if media else f"#{media_id}"
+        await ctx.send(embed=theme.success(f"Pengingat {label} {'diaktifkan' if aksi == 'aktif' else 'dimatikan'}."),
                        ephemeral=True)
+
+    def _reminder_view(self, user_id: int, rows: list[tuple[int, int]], names: dict[int, str]):
+        view = theme.TimeoutLayout(owner_id=user_id)
+        if not rows:
+            view.add_item(discord.ui.TextDisplay("Belum ada pengingat."))
+            return view
+        shown = rows[:20]
+        def label(media: int) -> str:
+            return names.get(media, f"AniList #{media}")
+
+        body = "\n".join(f"- **{short(label(media), 95)}** → <#{channel}>" for media, channel in shown)
+        menu = discord.ui.Select(placeholder="Pilih pengingat untuk dihentikan", options=[
+            discord.SelectOption(label=label(media)[:100], description=f"AniList #{media}", value=str(i))
+            for i, (media, _) in enumerate(shown)
+        ])
+
+        async def remove(interaction: discord.Interaction) -> None:
+            media, channel = shown[int(menu.values[0])]
+            await interaction.response.defer()
+            if view.is_finished():
+                return
+            view.stop()
+            removed = await self.store.unremind(user_id, media, channel)
+            current = await self.store.reminders(user_id)
+            replacement = self._reminder_view(user_id, current, names)
+            replacement.message = interaction.message
+            await interaction.edit_original_response(view=replacement)
+            text = "Pengingat dihentikan." if removed else "Pengingat ini sudah berubah. Daftar diperbarui."
+            await interaction.followup.send(text, ephemeral=True)
+
+        menu.callback = remove
+        view.add_item(discord.ui.Container(discord.ui.TextDisplay(f"### Pengingat episode\n{body}"),
+                                           discord.ui.ActionRow(menu), accent_colour=theme.BRAND))
+        return view
 
     @tasks.loop(minutes=30)
     async def check_reminders(self) -> None:

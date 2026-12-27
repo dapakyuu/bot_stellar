@@ -1,7 +1,6 @@
 """Baca manga, manhwa, dan manhua. Every command works as /name and st.name."""
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 from collections import defaultdict
@@ -15,13 +14,12 @@ from .. import theme
 from ..checks import age_restricted
 from ..http import ServiceError
 from ..manga.catalogues import Catalogues, SOURCES
-from ..manga.mangadex import Chapter, Manga, MangaDex, MangaError, lang_name
+from ..manga.mangadex import LANGS, Chapter, Manga, MangaDex, MangaError, lang_name
+from ..manga.nhentai import NHentai
 from ..manga.store import Follow, MangaStore
 from ..manga.ui import RETRY, PickView, ReaderView, TitleView, find_chapter, short
 
 if TYPE_CHECKING:
-    from enma import Enma
-
     from ..bot import Stellar
 
 log = logging.getLogger("stellar.manga")
@@ -66,8 +64,7 @@ class MangaCog(commands.Cog):
         assert bot.session
         self.api = MangaDex(bot.session)
         self.catalogues = Catalogues(bot.session)
-        self.enma: Optional[Enma] = None
-        self.nhentai_request: asyncio.Task | None = None
+        self.nhentai = NHentai(bot.session)
         self.store = MangaStore()
 
     async def cog_load(self) -> None:
@@ -81,18 +78,20 @@ class MangaCog(commands.Cog):
     # ---------------------------------------------------------- commands
     async def _search(self, ctx: commands.Context, title: str, kind: Optional[str] = None) -> None:
         await ctx.defer()
+        view = await self._mangadex_result(ctx.author.id, title, kind)
+        view.message = await ctx.send(view=view)
+
+    async def _mangadex_result(self, user_id: int, title: str, kind: str | None, lang: str | None = None):
         try:
-            found = await self.api.search(title, kind)
+            found = await self.api.search(title, kind, lang)
         except MangaError as exc:
-            await ctx.send(embed=theme.error(str(exc), RETRY), ephemeral=True)
-            return
+            return theme.card(str(exc), theme.ERROR)
         if not found:
-            view = theme.TimeoutLayout(owner_id=ctx.author.id)
+            view = theme.TimeoutLayout(owner_id=user_id)
             view.add_item(discord.ui.Container(
                 discord.ui.TextDisplay("Judul tidak ditemukan di MangaDex. Coba cari di sumber lain."),
-                self.source_buttons(title, kind), accent_colour=theme.WARNING))
-            view.message = await ctx.send(view=view)
-            return
+                self.source_menu(title, kind), accent_colour=theme.WARNING))
+            return view
         rows = []
         for n, manga in enumerate(found, 1):
             facts = " · ".join(filter(None, [manga.badge, manga.status, str(manga.year or "")]))
@@ -100,10 +99,12 @@ class MangaCog(commands.Cog):
             rows.append((f"`{n:>2}` **{short(manga.title, 70)}**{lock}\n-# {facts}", f"{n}. {manga.title}", facts))
 
         async def pick(i: int) -> TitleView:
-            return await TitleView.open(self, ctx.author.id, found[i].id)
-        view = PickView(self, ctx.author.id, f"### 📚 Hasil untuk “{short(title, 80)}”", rows, pick,
-                        "🔒 = belum ada chapter Indonesia/Inggris di MangaDex")
-        view.message = await ctx.send(view=view)
+            return await TitleView.open(self, user_id, found[i].id, lang)
+        language = lang_name(lang) if lang else "Indonesia/Inggris"
+        view = PickView(self, user_id, f"### 📚 Hasil MangaDex untuk “{short(title, 80)}”", rows, pick,
+                        f"🔒 = chapter {language} belum ditemukan di MangaDex")
+        view.add_item(self.source_menu(title, kind))
+        return view
 
     @commands.hybrid_group(name="manga", invoke_without_command=True, description="Baca manga, manhwa, dan manhua.")
     async def manga(self, ctx: commands.Context, *, judul: str) -> None:
@@ -113,6 +114,25 @@ class MangaCog(commands.Cog):
     @app_commands.describe(judul="Judul yang dicari")
     async def manga_read(self, ctx: commands.Context, *, judul: str) -> None:
         await self._search(ctx, judul)
+
+    def source_menu(self, title: str, kind: str | None = None) -> discord.ui.ActionRow:
+        choices = {"mangadex": "MangaDex", "comick": "Comick"}
+        menu = discord.ui.Select(placeholder="Pilih sumber dan bahasa chapter", options=[
+            discord.SelectOption(label=f"{name} · {label}", value=f"{source}:{lang}")
+            for source, name in choices.items() for lang, label in LANGS.items()
+        ])
+
+        async def lookup(interaction: discord.Interaction) -> None:
+            source, lang = menu.values[0].split(":")
+            await interaction.response.defer(ephemeral=True, thinking=True)
+            if source == "mangadex":
+                view = await self._mangadex_result(interaction.user.id, title, kind, lang)
+            else:
+                view = await self.catalogue_result(source, title, interaction.channel, kind, lang)
+            view.message = await interaction.followup.send(view=view, ephemeral=True, wait=True)
+
+        menu.callback = lookup
+        return discord.ui.ActionRow(menu)
 
     def source_buttons(self, title: str, kind: str | None = None) -> discord.ui.ActionRow:
         row = discord.ui.ActionRow()
@@ -128,22 +148,27 @@ class MangaCog(commands.Cog):
             row.add_item(button)
         return row
 
-    async def catalogue_result(self, source: str, title: str, channel, kind: str | None = None):
+    async def catalogue_result(self, source: str, title: str, channel, kind: str | None = None,
+                               lang: str | None = None):
         try:
-            rows = await self.catalogues.search(source, title, age_restricted(channel), kind)
+            rows = await self.catalogues.search(source, title, age_restricted(channel), kind, lang)
         except ServiceError as exc:
             return theme.card(str(exc), theme.ERROR)
         if not rows:
             return theme.card(f"Judul tidak ditemukan di {SOURCES[source]}.", theme.WARNING)
-        links = "\n".join(f"- [{short(name, 120)}]({url})" for name, url in rows[:10])
-        return theme.card(f"### {SOURCES[source]}\n{links}")
+        status = {True: "Tersedia", False: "Belum ada", None: "Belum bisa diverifikasi"}
+        links = "\n".join(
+            f"- [{short(hit.title, 120)}]({hit.url})"
+            + (f" · {status[hit.language_found]}" if lang else "") for hit in rows[:10])
+        heading = f"{SOURCES[source]} · {lang_name(lang)}" if lang else SOURCES[source]
+        return theme.card(f"### {heading}\n{links}")
 
     @manga.command(name="search", description="Cari komik di Comick atau Comix.")
     async def manga_search(self, ctx: commands.Context, sumber: Literal["comick", "comix"], *, judul: str) -> None:
         await ctx.defer(ephemeral=True)
         await ctx.send(view=await self.catalogue_result(sumber, judul, ctx.channel), ephemeral=True)
 
-    @manga.command(name="nhentai", description="Cari galeri nHentai lewat Enma di kanal 18+.")
+    @manga.command(name="nhentai", description="Cari galeri nHentai di kanal 18+.")
     @app_commands.describe(kueri="Judul, kode galeri (mis. 706958), atau tautan nHentai")
     async def manga_nhentai(self, ctx: commands.Context, *, kueri: str) -> None:
         await self._send_nhentai(ctx, kueri)
@@ -171,21 +196,7 @@ class MangaCog(commands.Cog):
             return
 
         await ctx.defer(ephemeral=True)
-        if self.nhentai_request and not self.nhentai_request.done():
-            await ctx.send("Pencarian nHentai sedang berjalan. Coba lagi sebentar.", ephemeral=True)
-            return
-
-        request = asyncio.create_task(self._lookup_nhentai(query))
-        self.nhentai_request = request
-        done, _ = await asyncio.wait({request}, timeout=15)
-        if not done:
-            await ctx.send("nHentai tidak merespons dalam 15 detik. Coba lagi nanti.", ephemeral=True)
-            return
-        rows = request.result()
-        if isinstance(rows, str):
-            await ctx.send(rows, ephemeral=True)
-            return
-
+        rows = await self.nhentai.search(query)
         if not rows:
             await ctx.send("Galeri nHentai tidak ditemukan.", ephemeral=True)
             return
@@ -195,26 +206,6 @@ class MangaCog(commands.Cog):
             for code, title in rows
         )
         await ctx.send(view=theme.card(f"### Hasil nHentai\n{links}"), ephemeral=True)
-
-    async def _lookup_nhentai(self, query: str) -> list[tuple[str, str]] | str:
-        try:
-            return await asyncio.to_thread(self._nhentai_results, query)
-        except ImportError:
-            return "Enma belum terpasang di lingkungan bot."
-        except Exception as exc:
-            log.warning("Enma nHentai lookup failed (%s)", type(exc).__name__)
-            return "nHentai gagal memuat hasil. Coba lagi nanti."
-
-    def _nhentai_results(self, query: str) -> list[tuple[str, str]]:
-        if self.enma is None:
-            from enma import Enma, Sources
-
-            self.enma = Enma()
-            self.enma.source_manager.set_source(Sources.NHENTAI)
-
-        results = self.enma.search(query=query, page=1)
-        return [(str(item.id), item.title or "Tanpa judul") for item in results.results[:10]
-                if re.fullmatch(r"[0-9]{1,12}", str(item.id))]
 
     @commands.hybrid_command(name="manhwa", description="Cari dan baca manhwa (Korea).")
     @app_commands.describe(judul="Judul yang dicari")

@@ -207,26 +207,27 @@ class MangaDex:
         data = await self._get("/manga", params)
         return [parse_manga(m) for m in data.get("data") or [] if is_allowed(m)]
 
-    async def search(self, title: str, kind: Optional[str] = None) -> list[Manga]:
+    async def search(self, title: str, kind: Optional[str] = None, lang: str | None = None) -> list[Manga]:
         """Best matches, each marked with whether it can be read here."""
         base = [("title", title[:200]), ("limit", "10"), ("order[relevance]", "desc")]
         base += [("originalLanguage[]", lang) for lang in KINDS.get(kind or "", ())]
-        readable = [("hasAvailableChapters", "true")] + [("availableTranslatedLanguage[]", lang) for lang in LANGS]
+        langs = (lang,) if lang else tuple(LANGS)
+        readable = [("hasAvailableChapters", "true")] + [("availableTranslatedLanguage[]", code) for code in langs]
         found, can_read = await asyncio.gather(self._titles(base), self._titles(base + readable))
         ids, known = {m.id for m in can_read}, {m.id for m in found}
         out = (found + [m for m in can_read if m.id not in known])[:15]
         # MangaDex also counts chapters that only link to official sites, so look at the chapters themselves.
-        checks = await asyncio.gather(*(self._has_chapters(m.id) for m in out if m.id in ids))
+        checks = await asyncio.gather(*(self._has_chapters(m.id, langs) for m in out if m.id in ids))
         ids = {manga_id for manga_id, ok in checks if ok}
         for manga in out:
             manga.readable = manga.id in ids
         return out
 
-    async def _has_chapters(self, manga_id: str) -> tuple[str, bool]:
+    async def _has_chapters(self, manga_id: str, langs: tuple[str, ...]) -> tuple[str, bool]:
         try:
-            feed = await self._feed(manga_id, tuple(LANGS), ("order[readableAt]", "desc"), 10)
+            feed = await self._feed(manga_id, langs, ("order[readableAt]", "desc"), 10)
         except MangaError:
-            return manga_id, True       # unknown: the title page will tell
+            return manga_id, False
         return manga_id, bool(self._usable(feed))
 
     async def manga(self, manga_id: str) -> Manga:

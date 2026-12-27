@@ -65,8 +65,10 @@ class AnimeStore:
         await self._run("INSERT INTO anime_reminders VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET "
                         "channel_id = excluded.channel_id, adult = excluded.adult", (user, media, channel, since, adult))
 
-    async def unremind(self, user: int, media: int) -> None:
-        await self._run("DELETE FROM anime_reminders WHERE user_id = ? AND media_id = ?", (user, media))
+    async def unremind(self, user: int, media: int, channel: int | None = None) -> bool:
+        return bool(await self._run(
+            "DELETE FROM anime_reminders WHERE user_id = ? AND media_id = ? AND (? IS NULL OR channel_id = ?)",
+            (user, media, channel, channel)))
 
     async def reminders(self, user: int | None = None):
         if user is None:

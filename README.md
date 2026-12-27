@@ -31,14 +31,14 @@ Bot Discord musik dan karaoke. Memutar lagu dan playlist YouTube atau Spotify, m
 | `playlist remove <nama> <no>` · `playlist rename <nama> <baru>` · `playlist delete <nama>` | Kelola playlist |
 | `lyrics [judul]` | Panel lirik + romaji (lagu saat ini atau cari judul) |
 | `karaoke` | Panel karaoke yang berjalan mengikuti lagu |
-| `manga read <judul>` · `manhwa <judul>` · `manhua <judul>` | Cari dan baca komik |
-| `manga nhentai <kueri>` | Cari judul galeri lewat Enma atau buka langsung dari kode maupun tautan di kanal 18+. |
+| `manga read <judul>` · `manhwa <judul>` · `manhua <judul>` | Cari komik dan pilih MangaDex atau Comick serta bahasa chapter Indonesia/Inggris. |
+| `manga nhentai <kueri>` | Cari judul lewat API nHentai v2 atau buka galeri dari kode maupun tautan di kanal 18+. |
 | `manga kode <kode>` | Buka galeri nHentai dari kode angka, misalnya `706958`, di kanal 18+. |
 | `manga search <comick / comix> <judul>` | Cari judul di sumber alternatif dan buka tautan baca. |
 | `manga continue` · `manga follow [judul]` | Lanjut baca, ikuti chapter baru |
 | `anime <judul> [dewasa]` · `animesong <judul>` | Info AniList serta daftar lagu OP/ED dan tautan AnimeThemes |
 | `animequiz` · `mangaquiz [cover / karakter]` · `quizscore` | Kuis judul lagu, sampul, dan karakter dengan skor per server |
-| `airing [hari / minggu]` · `animeremind [aktif / mati / daftar] [judul]` | Jadwal WIB dan pengingat episode di kanal server |
+| `airing [hari / minggu]` · `animeremind [aktif / mati / daftar] [judul]` | Jadwal WIB serta daftar pengingat dengan judul, kanal, dan menu untuk berhenti mengikuti |
 | `bacaan <ingin / sedang / selesai> [judul]` | Daftar bacaan pribadi dari katalog MangaDex |
 | `sauce <gambar>` | Cari adegan anime lewat trace.moe dari lampiran JPEG, PNG, atau WebP hingga 5 MB |
 | `rekomendasi <anime / manga> <judul>` · `peringkat <anime / manga> [dewasa]` | Rekomendasi dan peringkat dari AniList |
@@ -47,9 +47,9 @@ Bot Discord musik dan karaoke. Memutar lagu dan playlist YouTube atau Spotify, m
 
 Untuk mengaktifkan perintah nHentai di instalasi Docker, jalankan `docker compose up -d --build stellar`. Untuk instalasi lokal, pasang `requirements.txt` di virtual environment bot.
 
-Saat MangaDex tidak menemukan judul atau chapter Indonesia/Inggris, bot menawarkan pencarian Comick dan Comix. Untuk Comix, jalankan [itznan/comixapi](https://github.com/itznan/comixapi) dan isi `COMIX_API_URL` dengan alamat instance yang bisa dijangkau bot. Comick menggunakan API publik.
+Menu pencarian MangaDex menawarkan pilihan chapter Indonesia atau Inggris di MangaDex dan Comick. Jika Comick tidak menyediakan data chapter saat diminta, hasil judul tetap muncul dengan status bahasa belum terverifikasi. Opsi Comix lama di `/manga search` memerlukan alamat layanan katalog yang mengizinkan akses Stellar melalui `COMIX_API_URL`.
 
-Di kanal 18+, hasil AniList dapat mencakup judul dewasa. Pilih `dewasa: true` di `/anime` atau `/peringkat` untuk hasil khusus dewasa. Perintah `/sauce` mengirim gambar terlampir ke trace.moe dan menampilkan judul, episode, waktu adegan, dan tingkat kemiripan.
+Kolom judul di `/anime`, `/animesong`, dan `/animeremind` menawarkan saran berdasarkan katalog AniList. Di kanal 18+, hasil AniList dapat mencakup judul dewasa. Pilih `dewasa: true` di `/anime` atau `/peringkat` untuk hasil khusus dewasa. Perintah `/sauce` mengirim gambar terlampir ke trace.moe dan menampilkan judul, episode, waktu adegan, dan tingkat kemiripan.
 
 ## Struktur proyek
 

@@ -32,13 +32,36 @@ class AniList:
             raise ServiceError("AniList tidak dapat memproses pencarian.")
         return data
 
-    async def search(self, name: str, kind: str = "ANIME", adult: bool | None = False) -> dict | None:
+    async def search(self, name: str, kind: str = "ANIME", adult: bool | None = False,
+                     *, media_id: int | None = None) -> dict | None:
         data = await self.query(
-            "query($name:String!, $kind:MediaType!, $adult:Boolean) { Page(page:1, perPage:8) {"
-            f" media(search:$name, type:$kind, isAdult:$adult, sort:SEARCH_MATCH) {{ {MEDIA} }}"
-            "} }", name=name.strip()[:200], kind=kind, adult=adult)
+            "query($name:String, $id:Int, $kind:MediaType!, $adult:Boolean) { Page(page:1, perPage:8) {"
+            f" media(search:$name, id:$id, type:$kind, isAdult:$adult, sort:SEARCH_MATCH) {{ {MEDIA} }}"
+            "} }", name=None if media_id else name.strip()[:200], id=media_id, kind=kind, adult=adult)
         return next((item for item in data["Page"]["media"]
                      if adult is None or item.get("isAdult") is adult), None)
+
+    async def suggestions(self, name: str, adult: bool | None) -> list[dict]:
+        data = await self.query("""
+            query($name:String!, $adult:Boolean) {
+                Page(page:1, perPage:10) {
+                    media(search:$name, type:ANIME, isAdult:$adult, sort:SEARCH_MATCH) {
+                        id isAdult title { english romaji native } startDate { year } format
+                    }
+                }
+            }
+            """, name=name[:100], adult=adult)
+        return [item for item in data["Page"]["media"] if adult is None or item.get("isAdult") is adult]
+
+    async def reminder_titles(self, ids: list[int], adult: bool) -> dict[int, str]:
+        data = await self.query("""
+            query($ids:[Int!]!, $adult:Boolean) {
+                Page(page:1, perPage:25) {
+                    media(id_in:$ids, type:ANIME, isAdult:$adult) { id isAdult title { english romaji native } }
+                }
+            }
+            """, ids=ids, adult=None if adult else False)
+        return {item["id"]: title(item) for item in data["Page"]["media"] if visible(item, adult)}
 
     async def schedule(self, start: int, end: int, adult: bool, *, media_id: int | None = None) -> list[dict]:
         data = await self.query("""
