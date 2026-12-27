@@ -1,8 +1,8 @@
 """Comix source, through a self-hosted comixapi (https://github.com/itznan/comixapi).
 
 It offers the same methods as MangaDex, so the title page and the reader work with
-both. Ids start with "comix:". Only "safe" and "suggestive" titles are opened, and
-releases marked official are skipped: those are copies of paid editions.
+both. Ids start with "comix:". Adult ratings require an age-restricted channel,
+and releases marked official are skipped.
 
 Comix refuses a client that asks for too much, so requests run one at a time, chapter
 lists are kept in memory, and after a 403 nothing is sent for a while. Chapter lists
@@ -32,7 +32,9 @@ CACHE_TTL = 6 * 3600
 RENEW_AFTER = 60            # a fresh page list that fails is not asked for again
 MAX_CACHED = 50             # titles
 SLUG = re.compile(r"[\w-]{1,180}", re.ASCII)
-BLOCKED_NAMES = {"loli", "lolicon", "shota", "shotacon", "hentai", "adult", "smut", "mature", "erotica"}
+ADULT_RATINGS = ("erotica", "pornographic")
+BLOCKED_NAMES = {"loli", "lolicon", "shota", "shotacon"}
+ADULT_NAMES = {"hentai", "adult", "smut", "mature", "erotica"}
 STATUS = {"releasing": "Berjalan", "finished": "Tamat", "on_hiatus": "Hiatus", "discontinued": "Dihentikan"}
 
 
@@ -56,10 +58,13 @@ class ComixChapter(Chapter):
         return SITE + self.path
 
 
-def is_allowed(data: dict) -> bool:
+def is_allowed(data: dict, adult: bool = False) -> bool:
     names = {str(tag.get("title") or "").strip().lower()
              for key in ("genres", "tags", "formats", "demographics") for tag in data.get(key) or []}
-    return data.get("contentRating") in RATINGS and not names & BLOCKED_NAMES
+    if names & BLOCKED_NAMES:
+        return False
+    rating = data.get("contentRating")
+    return (rating in RATINGS and not names & ADULT_NAMES) or (adult and rating in ADULT_RATINGS)
 
 
 def _names(items) -> str:
@@ -75,7 +80,8 @@ def parse_manga(slug: str, data: dict) -> ComixManga:
         description=data.get("synopsis") or "", author=_names(data.get("authors")),
         tags=[str(tag.get("title") or "") for tag in data.get("genres") or []],
         cover=SITE + cover if cover.startswith("/") else cover if cover.startswith("https://") else "",
-        long_strip="long strip" in _names(data.get("formats")).lower())
+        long_strip="long strip" in _names(data.get("formats")).lower(),
+        adult_only=data.get("contentRating") in ADULT_RATINGS)
 
 
 def parse_chapter(data: dict) -> ComixChapter:
@@ -136,8 +142,10 @@ class Comix:
         return data
 
     # ---------------------------------------------------------- titles
-    async def search(self, title: str, kind: Optional[str] = None) -> list[ComixManga]:
-        params = {"q": title[:200], "limit": "10", "sfw": "true"}
+    async def search(self, title: str, kind: Optional[str] = None, *, adult: bool = False) -> list[ComixManga]:
+        ratings = RATINGS + ADULT_RATINGS if adult else RATINGS
+        params = {"q": title[:200], "limit": "10", "sfw": "false" if adult else "true",
+                  "content_rating[]": list(ratings)}
         if kind:
             params["type"] = kind
         data = await self._get("/api/manga/search", **params)
@@ -145,18 +153,21 @@ class Comix:
                            kind=item.get("type") if item.get("type") in KINDS else "komik",
                            status=STATUS.get(item.get("status") or "", ""))
                 for item in data.get("results") or []
-                if item.get("title") and SLUG.fullmatch(str(item.get("id") or ""))][:10]
+                if item.get("title") and SLUG.fullmatch(str(item.get("id") or ""))
+                and (item.get("contentRating") or item.get("content_rating")) in (*ratings, None)][:10]
 
-    async def manga(self, manga_id: str) -> ComixManga:
+    async def manga(self, manga_id: str, *, adult: bool = False) -> ComixManga:
         slug = manga_id.removeprefix(PREFIX)
         if not SLUG.fullmatch(slug):
             raise MangaError("Judul itu tidak ada di Comix.")
         async with self._loading.setdefault(slug, asyncio.Lock()):
             loaded, manga = self._titles.get(slug, (0.0, None))
             if manga and time.monotonic() - loaded < CACHE_TTL:
+                if manga.adult_only and not adult:
+                    raise MangaError("Judul ini hanya bisa dibuka di kanal 18+.")
                 return manga
-            data = (await self._get(f"/api/manga/{slug}", sfw="true")).get("metadata") or {}
-            if not is_allowed(data):
+            data = (await self._get(f"/api/manga/{slug}", sfw="false" if adult else "true")).get("metadata") or {}
+            if not is_allowed(data, adult):
                 raise MangaError("Judul ini tidak bisa dibuka di Stellar.")
             manga = parse_manga(slug, data)
             self._keep(self._titles, slug, (time.monotonic(), manga))

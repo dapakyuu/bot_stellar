@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Optional
 import discord
 
 from .. import theme
+from ..checks import age_restricted
 from . import images
 from .mangadex import ANY_LANG, LANGS, Chapter, Manga, MangaDex, MangaError, Pages, lang_name
 from .store import MangaStore, Progress
@@ -47,6 +48,15 @@ class Screen(theme.TimeoutLayout):
         self.api: MangaDex = cog.api
         self.store: MangaStore = cog.store
         self._busy = False
+        self.adult_only = False
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if not await super().interaction_check(interaction):
+            return False
+        if self.adult_only and not age_restricted(interaction.channel):
+            await interaction.response.send_message("Bacaan ini hanya tersedia di kanal 18+.", ephemeral=True)
+            return False
+        return True
 
     def files(self) -> list[discord.File]:
         return []
@@ -89,9 +99,10 @@ class PickView(Screen):
     """A list of titles with a menu: search results, history or followed titles."""
 
     def __init__(self, cog: "MangaCog", owner_id: int, heading: str, rows: list[tuple[str, str, str]],
-                 on_pick, footer: str) -> None:
+                 on_pick, footer: str, *, adult_only: bool = False) -> None:
         """rows: (line shown in the message, menu label, menu description)"""
         super().__init__(cog, owner_id)
+        self.adult_only = adult_only
         self.on_pick = on_pick
         self.select = discord.ui.Select(placeholder="Pilih judul…", options=[
             discord.SelectOption(label=plain(label, 100), description=plain(desc, 100) or None, value=str(i))
@@ -115,6 +126,7 @@ class TitleView(Screen):
         super().__init__(cog, owner_id)
         self.api = cog.api_for(manga.id)
         self.manga = manga
+        self.adult_only = manga.adult_only
         self.cover: Optional[bytes] = None
         self.chapters: dict[str, list[Chapter]] = {}
         self.progress: Optional[Progress] = None
@@ -124,8 +136,9 @@ class TitleView(Screen):
         self.page = 0
 
     @classmethod
-    async def open(cls, cog: "MangaCog", owner_id: int, manga_id: str, lang: str | None = None) -> "TitleView":
-        view = cls(cog, owner_id, await cog.api_for(manga_id).manga(manga_id))
+    async def open(cls, cog: "MangaCog", owner_id: int, manga_id: str, lang: str | None = None,
+                   *, adult: bool = False) -> "TitleView":
+        view = cls(cog, owner_id, await cog.open_manga(manga_id, adult=adult))
         view.cover, *found = await asyncio.gather(
             view.api.cover(view.manga), *(view._load_chapters(lang) for lang in LANGS))
         view.chapters = dict(zip(LANGS, found))
@@ -282,6 +295,7 @@ class ReaderView(Screen):
         super().__init__(cog, owner_id, timeout=900)
         self.api = cog.api_for(manga.id)
         self.manga = manga
+        self.adult_only = manga.adult_only
         self.lang = lang
         self.chapters = chapters
         self.index = 0
@@ -450,5 +464,6 @@ class ReaderView(Screen):
         await self._load(max(0, min(self.index + step, len(self.chapters) - 1)), 0)
         return self
 
-    async def _title(self, _: discord.Interaction) -> Screen:
-        return await TitleView.open(self.cog, self.owner_id or 0, self.manga.id)
+    async def _title(self, interaction: discord.Interaction) -> Screen:
+        return await TitleView.open(self.cog, self.owner_id or 0, self.manga.id,
+                                    adult=age_restricted(interaction.channel))

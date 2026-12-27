@@ -23,6 +23,7 @@ class Progress:
     chapter_id: str
     number: str
     page: int       # 0-based
+    adult_only: bool = False
 
 
 @dataclass
@@ -44,7 +45,11 @@ class MangaStore:
         self._db.execute("""CREATE TABLE IF NOT EXISTS manga_progress (
             user_id INTEGER NOT NULL, manga_id TEXT NOT NULL, title TEXT NOT NULL, lang TEXT NOT NULL,
             chapter_id TEXT NOT NULL, number TEXT NOT NULL, page INTEGER NOT NULL, updated_at REAL NOT NULL,
+            adult_only INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (user_id, manga_id))""")
+        columns = {row[1] for row in self._db.execute("PRAGMA table_info(manga_progress)")}
+        if "adult_only" not in columns:
+            self._db.execute("ALTER TABLE manga_progress ADD COLUMN adult_only INTEGER NOT NULL DEFAULT 0")
         self._db.execute("""CREATE TABLE IF NOT EXISTS manga_follows (
             user_id INTEGER NOT NULL, manga_id TEXT NOT NULL, title TEXT NOT NULL, lang TEXT NOT NULL,
             channel_id INTEGER NOT NULL, since TEXT NOT NULL,
@@ -61,8 +66,11 @@ class MangaStore:
 
     # ---------------------------------------------------------- sync helpers (worker thread)
     def _save(self, user_id: int, manga: Manga, lang: str, chapter: Chapter, page: int) -> None:
-        self._db.execute("INSERT OR REPLACE INTO manga_progress VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                         (user_id, manga.id, manga.title, lang, chapter.id, chapter.number, page, time.time()))
+        self._db.execute(
+            "INSERT OR REPLACE INTO manga_progress "
+            "(user_id, manga_id, title, lang, chapter_id, number, page, updated_at, adult_only) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (user_id, manga.id, manga.title, lang, chapter.id, chapter.number, page, time.time(), manga.adult_only))
         self._db.execute("DELETE FROM manga_progress WHERE user_id = ? AND manga_id NOT IN (SELECT manga_id FROM "
                          "manga_progress WHERE user_id = ? ORDER BY updated_at DESC LIMIT ?)",
                          (user_id, user_id, MAX_HISTORY))
@@ -70,7 +78,7 @@ class MangaStore:
 
     def _history(self, user_id: int) -> list[Progress]:
         return [Progress(*row) for row in self._db.execute(
-            "SELECT manga_id, title, lang, chapter_id, number, page FROM manga_progress "
+            "SELECT manga_id, title, lang, chapter_id, number, page, adult_only FROM manga_progress "
             "WHERE user_id = ? ORDER BY updated_at DESC", (user_id,))]
 
     def _follow(self, user_id: int, manga: Manga, lang: str, channel_id: int) -> None:

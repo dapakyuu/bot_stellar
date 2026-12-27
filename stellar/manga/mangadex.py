@@ -51,6 +51,7 @@ class Manga:
     long_strip: bool = False
     official: list[tuple[str, str]] = field(default_factory=list)   # (label, url)
     readable: bool = True   # search results: has chapters in one of LANGS
+    adult_only: bool = False
 
     @property
     def url(self) -> str:

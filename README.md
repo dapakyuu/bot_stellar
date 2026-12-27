@@ -49,7 +49,7 @@ Untuk mengaktifkan perintah nHentai di instalasi Docker, jalankan `docker compos
 
 Menu pencarian MangaDex menawarkan pilihan chapter Indonesia atau Inggris di MangaDex dan Comick. Jika Comick tidak menyediakan data chapter saat diminta, hasil judul tetap muncul dengan status bahasa belum terverifikasi.
 
-Sumber Comix memakai [comixapi](https://github.com/itznan/comixapi) di container terpisah (`comixapi` di `docker-compose.yml`), karena layanan itu menjalankan JavaScript dari situs Comix. Container ini tidak menerima token atau folder bot dan tidak dibuka ke internet. Bot hanya membuka rating *safe* dan *suggestive*, dan melewati salinan rilis resmi. Comix membatasi klien yang terlalu sering meminta data: bot meminta satu per satu, menyimpan daftar chapter selama 6 jam, dan berhenti 10 menit setelah ditolak. Judul Comix belum bisa diikuti untuk kabar chapter baru.
+Sumber Comix memakai layanan katalog yang dikonfigurasi lewat `COMIX_API_URL`. Di kanal biasa, Stellar membuka rating *safe* dan *suggestive*. Di kanal yang ditandai 18+ oleh Discord, Stellar juga membuka *erotica* dan *pornographic*. Riwayat bacaan dengan kedua rating tersebut hanya tampil di kanal 18+. Comix membatasi permintaan, sehingga Stellar memprosesnya satu per satu, menyimpan daftar chapter selama 6 jam, dan berhenti 10 menit setelah ditolak. Judul Comix belum bisa diikuti untuk kabar chapter baru.
 
 Kolom judul di `/anime`, `/animesong`, dan `/animeremind` menawarkan saran berdasarkan katalog AniList. Di kanal 18+, hasil AniList dapat mencakup judul dewasa. Pilih `dewasa: true` di `/anime` atau `/peringkat` untuk hasil khusus dewasa. Perintah `/sauce` mengirim gambar terlampir ke trace.moe dan menampilkan judul, episode, waktu adegan, dan tingkat kemiripan.
 

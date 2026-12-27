@@ -80,6 +80,11 @@ class MangaCog(commands.Cog):
     def api_for(self, manga_id: str) -> MangaDex | Comix:
         return self.comix if manga_id.startswith(COMIX) else self.api
 
+    async def open_manga(self, manga_id: str, *, adult: bool = False) -> Manga:
+        if manga_id.startswith(COMIX):
+            return await self.comix.manga(manga_id, adult=adult)
+        return await self.api.manga(manga_id)
+
     # ---------------------------------------------------------- commands
     async def _search(self, ctx: commands.Context, title: str, kind: Optional[str] = None) -> None:
         await ctx.defer()
@@ -133,7 +138,8 @@ class MangaCog(commands.Cog):
             if source == "mangadex":
                 view = await self._mangadex_result(interaction.user.id, title, kind, lang)
             elif source == "comix":
-                view = await self._comix_result(interaction.user.id, title, kind)
+                view = await self._comix_result(interaction.user.id, title, kind,
+                                                adult=age_restricted(interaction.channel))
             else:
                 view = await self.catalogue_result(source, title, interaction.channel, kind, lang)
             view.message = await interaction.followup.send(view=view, ephemeral=True, wait=True)
@@ -149,7 +155,8 @@ class MangaCog(commands.Cog):
             async def lookup(interaction: discord.Interaction, selected: str = source) -> None:
                 await interaction.response.defer(ephemeral=True, thinking=True)
                 if selected == "comix":
-                    view = await self._comix_result(interaction.user.id, title, kind)
+                    view = await self._comix_result(interaction.user.id, title, kind,
+                                                    adult=age_restricted(interaction.channel))
                     view.message = await interaction.followup.send(view=view, ephemeral=True, wait=True)
                     return
                 await interaction.followup.send(
@@ -159,9 +166,9 @@ class MangaCog(commands.Cog):
             row.add_item(button)
         return row
 
-    async def _comix_result(self, user_id: int, title: str, kind: str | None = None):
+    async def _comix_result(self, user_id: int, title: str, kind: str | None = None, *, adult: bool = False):
         try:
-            found = await self.comix.search(title, kind)
+            found = await self.comix.search(title, kind, adult=adult)
         except MangaError as exc:
             return theme.card(str(exc), theme.ERROR)
         if not found:
@@ -173,9 +180,10 @@ class MangaCog(commands.Cog):
             rows.append((f"`{n:>2}` **{short(manga.title, 70)}**\n-# {facts}", f"{n}. {manga.title}", facts))
 
         async def pick(i: int) -> TitleView:
-            return await TitleView.open(self, user_id, found[i].id)
+            return await TitleView.open(self, user_id, found[i].id, adult=adult)
         return PickView(self, user_id, f"### 📚 Hasil Comix untuk “{short(title, 80)}”", rows, pick,
-                        "Terjemahan komunitas bahasa Inggris. Judul dengan ratusan chapter bisa butuh 1-2 menit saat pertama dibuka.")
+                        "Terjemahan komunitas bahasa Inggris. Judul dengan ratusan chapter bisa butuh 1-2 menit saat pertama dibuka.",
+                        adult_only=adult)
 
     async def catalogue_result(self, source: str, title: str, channel, kind: str | None = None,
                                lang: str | None = None):
@@ -196,7 +204,7 @@ class MangaCog(commands.Cog):
     async def manga_search(self, ctx: commands.Context, sumber: Literal["comick", "comix"], *, judul: str) -> None:
         await ctx.defer(ephemeral=True)
         if sumber == "comix":
-            view = await self._comix_result(ctx.author.id, judul)
+            view = await self._comix_result(ctx.author.id, judul, adult=age_restricted(ctx.channel))
             view.message = await ctx.send(view=view, ephemeral=True)
             return
         await ctx.send(view=await self.catalogue_result(sumber, judul, ctx.channel), ephemeral=True)
@@ -252,7 +260,8 @@ class MangaCog(commands.Cog):
 
     @manga.command(name="continue", description="Lanjutkan bacaan terakhirmu.")
     async def manga_continue(self, ctx: commands.Context) -> None:
-        history = await self.store.history(ctx.author.id)
+        adult = age_restricted(ctx.channel)
+        history = [entry for entry in await self.store.history(ctx.author.id) if adult or not entry.adult_only]
         if not history:
             await ctx.send(embed=theme.warning("Kamu belum membaca apa pun.", "Mulai dengan `/manga read <judul>`."),
                            ephemeral=True)
@@ -265,7 +274,7 @@ class MangaCog(commands.Cog):
         async def pick(i: int):
             progress = history[i]
             api = self.api_for(progress.manga_id)
-            manga = await api.manga(progress.manga_id)
+            manga = await self.open_manga(progress.manga_id, adult=adult)
             try:
                 chapters = await api.chapters(manga.id, progress.lang)
             except MangaError:
@@ -274,9 +283,10 @@ class MangaCog(commands.Cog):
                 chapters = []       # the title page links to the site instead
             index = find_chapter(chapters, progress)
             if index is None:       # the chapter was taken down: let the reader choose
-                return await TitleView.open(self, ctx.author.id, manga.id)
+                return await TitleView.open(self, ctx.author.id, manga.id, adult=adult)
             return await ReaderView.open(self, ctx.author.id, manga, progress.lang, chapters, index, progress.page)
-        view = PickView(self, ctx.author.id, "### 🔖 Lanjut baca", rows, pick, "Pilih judul untuk lanjut dari halaman terakhir.")
+        view = PickView(self, ctx.author.id, "### 🔖 Lanjut baca", rows, pick, "Pilih judul untuk lanjut dari halaman terakhir.",
+                        adult_only=adult)
         view.message = await ctx.send(view=view)
 
     @manga.command(name="follow", description="Ikuti judul untuk kabar chapter baru, atau lihat yang kamu ikuti.")
