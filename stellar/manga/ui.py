@@ -119,6 +119,7 @@ class TitleView(Screen):
         self.chapters: dict[str, list[Chapter]] = {}
         self.progress: Optional[Progress] = None
         self.following = False
+        self.refused = False        # Comix would not give its chapter list
         self.lang = "en"
         self.page = 0
 
@@ -126,7 +127,7 @@ class TitleView(Screen):
     async def open(cls, cog: "MangaCog", owner_id: int, manga_id: str, lang: str | None = None) -> "TitleView":
         view = cls(cog, owner_id, await cog.api_for(manga_id).manga(manga_id))
         view.cover, *found = await asyncio.gather(
-            view.api.cover(view.manga), *(view.api.chapters(manga_id, lang) for lang in LANGS))
+            view.api.cover(view.manga), *(view._load_chapters(lang) for lang in LANGS))
         view.chapters = dict(zip(LANGS, found))
         view.progress = next((p for p in await view.store.history(owner_id) if p.manga_id == manga_id), None)
         view.following = any(f.manga_id == manga_id for f in await view.store.follows(owner_id))
@@ -139,6 +140,15 @@ class TitleView(Screen):
         view._show_position()
         view.build()
         return view
+
+    async def _load_chapters(self, lang: str) -> list[Chapter]:
+        try:
+            return await self.api.chapters(self.manga.id, lang)
+        except MangaError:
+            if self.manga.source != "Comix":
+                raise
+            self.refused = True     # Comix often asks for a captcha here: keep the page and its link
+            return []
 
     def _show_position(self) -> None:
         self.page = (self.resume_at or 0) // self.PER_PAGE
@@ -171,15 +181,19 @@ class TitleView(Screen):
             self._add_reading(box, chapters)
         else:
             hint = "Baca lewat tautan resmi atau cari di sumber lain." if manga.official else "Cari di sumber lain."
-            box.add_item(discord.ui.TextDisplay(
-                f"⚠️ Belum ada chapter Indonesia atau Inggris yang bisa dibaca di {manga.source}.\n-# 💡 {hint}"))
+            problem = f"Belum ada chapter Indonesia atau Inggris yang bisa dibaca di {manga.source}."
+            if self.refused:
+                problem = "Comix sedang tidak memberi daftar chapter ke bot."
+                hint = "Tekan **Baca di Comix** untuk membukanya di browser, atau cari di sumber lain."
+            box.add_item(discord.ui.TextDisplay(f"⚠️ {problem}\n-# 💡 {hint}"))
             box.add_item(self.cog.source_buttons(manga.title, manga.kind if manga.kind in ("manga", "manhwa", "manhua") else None))
         follow = discord.ui.Button(label="Berhenti Ikuti" if self.following else "Ikuti",
                                    emoji="🔕" if self.following else "🔔")
         follow.callback = self.action(self._toggle_follow)
         # New chapters are only watched on MangaDex.
         row = discord.ui.ActionRow(*([follow] if manga.source == "MangaDex" else []))
-        for label, url in [*manga.official, (manga.source, manga.url)]:
+        site = "Baca di Comix" if manga.source == "Comix" else manga.source
+        for label, url in [*manga.official, (site, manga.url)]:
             row.add_item(discord.ui.Button(label=label, url=url))
         box.add_item(row)
         self.add_item(box)

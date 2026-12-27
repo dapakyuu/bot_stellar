@@ -5,7 +5,8 @@ both. Ids start with "comix:". Only "safe" and "suggestive" titles are opened, a
 releases marked official are skipped: those are copies of paid editions.
 
 Comix refuses a client that asks for too much, so requests run one at a time, chapter
-lists are kept in memory, and after a 403 nothing is sent for a while.
+lists are kept in memory, and after a 403 nothing is sent for a while. Chapter lists
+and pages can ask for a captcha while the rest still works, so they pause on their own.
 """
 from __future__ import annotations
 
@@ -93,6 +94,7 @@ class Comix:
         self._gate = asyncio.Lock()
         self._next = 0.0
         self._paused_until = 0.0
+        self._reading_paused_until = 0.0    # chapter lists and pages only
         # slug -> (time of the first page, page number -> releases, number of pages)
         self._chapters: dict[str, tuple[float, dict[int, list[dict]], int]] = {}
         self._titles: dict[str, tuple[float, ComixManga]] = {}
@@ -101,8 +103,9 @@ class Comix:
     async def _get(self, path: str, **params) -> dict:
         if not self.base:
             raise MangaError("Admin belum mengatur COMIX_API_URL untuk bot ini.")
+        reading = path.endswith(("/chapters", "/read"))
         async with self._gate:
-            if time.monotonic() < self._paused_until:
+            if time.monotonic() < max(self._paused_until, self._reading_paused_until if reading else 0.0):
                 raise MangaError("Comix sedang membatasi akses bot. Coba lagi sekitar 10 menit lagi, "
                                  "atau baca langsung di situsnya.")
             await asyncio.sleep(max(0.0, self._next - time.monotonic()))
@@ -110,7 +113,10 @@ class Comix:
                 async with self.session.get(self.base + path, params=params,
                                             timeout=aiohttp.ClientTimeout(total=45)) as resp:
                     if resp.status in (403, 429):
-                        self._paused_until = time.monotonic() + PAUSE
+                        if reading:
+                            self._reading_paused_until = time.monotonic() + PAUSE
+                        else:
+                            self._paused_until = time.monotonic() + PAUSE
                         log.warning("Comix refused %s with %s, pausing", path, resp.status)
                         raise MangaError("Comix sedang membatasi akses bot. Coba lagi sekitar 10 menit lagi, "
                                          "atau baca langsung di situsnya.")

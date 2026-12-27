@@ -266,7 +266,12 @@ class MangaCog(commands.Cog):
             progress = history[i]
             api = self.api_for(progress.manga_id)
             manga = await api.manga(progress.manga_id)
-            chapters = await api.chapters(manga.id, progress.lang)
+            try:
+                chapters = await api.chapters(manga.id, progress.lang)
+            except MangaError:
+                if manga.source != "Comix":
+                    raise
+                chapters = []       # the title page links to the site instead
             index = find_chapter(chapters, progress)
             if index is None:       # the chapter was taken down: let the reader choose
                 return await TitleView.open(self, ctx.author.id, manga.id)
