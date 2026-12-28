@@ -1,0 +1,2 @@
+# The Playwright client and the isolated browser server must use the same release.
+playwright==1.66.1

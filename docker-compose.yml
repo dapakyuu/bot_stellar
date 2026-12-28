@@ -17,6 +17,7 @@ services:
       GENIUS_ACCESS_TOKEN: ${GENIUS_ACCESS_TOKEN:-}
       BETTERLYRICS_API_KEY: ${BETTERLYRICS_API_KEY:-}
       POT_PROVIDER_URL: http://bgutil-provider:4416
+      MANGAFIRE_BROWSER_WS: ws://manga-browser:3000/
     volumes:
       # Optional: put cookies.txt here and set YTDL_COOKIES=/app/cookies/cookies.txt
       - ./cookies:/app/cookies
@@ -24,6 +25,17 @@ services:
       - ./data:/app/data
     depends_on:
       - bgutil-provider
+      - manga-browser
+
+  # Only accessible inside Compose. No bot secrets, cookies or database mounts.
+  manga-browser:
+    build:
+      context: .
+      target: manga-browser
+    init: true
+    stdin_open: true
+    restart: unless-stopped
+    shm_size: 256mb
 
   # Generates YouTube PO tokens so yt-dlp is less likely to be blocked on a VPS
   # IP, usually without needing cookies.

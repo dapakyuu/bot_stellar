@@ -15,18 +15,21 @@ from ..checks import age_restricted
 from ..manga.komiku import Komiku
 from ..manga.mangabuddy import MangaBuddy
 from ..manga.mangadex import LANGS, Chapter, Manga, MangaDex, MangaError, lang_name
+from ..manga.mangafire import MangaFire
 from ..manga.mangapill import MangaPill
 from ..manga.nhentai import NHentai
 from ..manga.shinigami import Shinigami
 from ..manga.store import Follow, MangaStore
 from ..manga.ui import RETRY, PickView, ReaderView, Screen, TitleView, find_chapter, restore_chapters, short
 from ..manga.web import Unavailable, WebSource
+from ..manga.weebcentral import WeebCentral
 
 if TYPE_CHECKING:
     from ..bot import Stellar
 
 log = logging.getLogger("stellar.manga")
-FALLBACKS = {"shinigami": "komiku", "mangapill": "mangabuddy"}
+FALLBACKS = {"shinigami": "komiku", "mangapill": "mangabuddy", "weebcentral": "mangapill", "mangafire": "mangapill"}
+SearchSource = Literal["mangapill", "komiku", "shinigami", "mangabuddy", "mangafire", "weebcentral"]
 UUID = r"[0-9a-f-]{36}"
 GALLERY = re.compile(r"(?:https://(?:www\.)?nhentai\.net/g/)?([0-9]{1,12})/?", re.I)
 
@@ -70,6 +73,7 @@ class MangaCog(commands.Cog):
         self.web: dict[str, WebSource] = {
             "mangapill": MangaPill(bot.session), "komiku": Komiku(bot.session),
             "shinigami": Shinigami(bot.session), "mangabuddy": MangaBuddy(bot.session),
+            "mangafire": MangaFire(bot.session), "weebcentral": WeebCentral(bot.session),
         }
         self.nhentai = NHentai(bot.session)
         self.web["nhentai"] = self.nhentai
@@ -170,7 +174,7 @@ class MangaCog(commands.Cog):
         except MangaError as exc:
             if fallback and isinstance(exc, Unavailable):
                 return await self._web_result(fallback, user_id, title, kind, adult=adult,
-                                              notice=f"{api.NAME} tidak dapat diakses.\n")
+                                              notice=notice + f"{api.NAME} tidak dapat diakses.\n")
             return self._alternatives(user_id, title, kind, notice + str(exc), adult=adult)
         if not found:
             return self._alternatives(user_id, title, kind, notice + f"Judul tidak ditemukan di {api.NAME}.",
@@ -203,8 +207,7 @@ class MangaCog(commands.Cog):
         return view
 
     @manga.command(name="search", description="Cari dan baca komik dari sumber pilihan di Discord.")
-    async def manga_search(self, ctx: commands.Context, sumber: Literal["mangapill", "komiku", "shinigami", "mangabuddy"],
-                           *, judul: str) -> None:
+    async def manga_search(self, ctx: commands.Context, sumber: SearchSource, *, judul: str) -> None:
         await ctx.defer(ephemeral=True)
         view = await self._web_result(sumber, ctx.author.id, judul, adult=age_restricted(ctx.channel))
         view.message = await ctx.send(view=view, ephemeral=True)

@@ -6,9 +6,11 @@ import aiohttp
 from PIL import Image
 
 from .mangadex import MangaError
+from .mangafire import MangaFire
 from .mangapill import MangaPill
 from .shinigami import Shinigami
 from .web import WebSource
+from .weebcentral import WeebCentral
 
 
 async def check(source: WebSource) -> bool:
@@ -30,7 +32,7 @@ async def check(source: WebSource) -> bool:
         data = await source.page(pages, 0)
         with Image.open(io.BytesIO(data)) as image:
             image.load()
-            print(f"{source.NAME} OK - {len(chapters)} chapter - gambar {image.width}x{image.height}")
+            print(f"{source.NAME} OK - {len(chapters)} chapter di menu - gambar {image.width}x{image.height}")
         return True
     except (MangaError, OSError, ValueError) as exc:
         print(f"{source.NAME} gagal pada tahap {stage} - {exc}")
@@ -39,7 +41,8 @@ async def check(source: WebSource) -> bool:
 
 async def main() -> int:
     async with aiohttp.ClientSession() as session:
-        results = await asyncio.gather(check(Shinigami(session)), check(MangaPill(session)))
+        sources = (Shinigami, MangaPill, WeebCentral, MangaFire)
+        results = await asyncio.gather(*(check(source(session)) for source in sources))
     return 0 if all(results) else 1
 
 

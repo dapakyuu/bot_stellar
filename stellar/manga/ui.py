@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
+import re
 from typing import TYPE_CHECKING, Optional
 
 import discord
@@ -13,9 +14,10 @@ from ..checks import age_restricted
 from . import images
 from .komiku import Komiku, include_chapters
 from .mangadex import ANY_LANG, LANGS, Chapter, Manga, MangaDex, MangaError, Pages, lang_name
+from .mangafire import CHAPTER as FIRE_CHAPTER, MangaFire
 from .nhentai import Gallery
 from .store import MangaStore, Progress
-from .web import Unavailable
+from .web import Unavailable, WebChapter, WebSource
 
 if TYPE_CHECKING:
     from ..cogs.manga import MangaCog
@@ -45,6 +47,13 @@ def find_chapter(chapters: list[Chapter], progress: Progress) -> Optional[int]:
 def restore_chapters(chapters: list[Chapter], progress: Progress) -> list[Chapter]:
     if progress.manga_id.startswith(Komiku.PREFIX):
         return include_chapters(progress.manga_id.removeprefix(Komiku.PREFIX), chapters, [progress.chapter_id])
+    if progress.manga_id.startswith(MangaFire.PREFIX) and find_chapter(chapters, progress) is None:
+        match = FIRE_CHAPTER.fullmatch(progress.chapter_id)
+        if (match and match[1] == progress.manga_id.removeprefix(MangaFire.PREFIX)
+                and re.fullmatch(r"\d+(?:\.\d+)?", progress.number)):
+            saved = WebChapter(id=progress.chapter_id, number=progress.number, title="", volume="", group="",
+                               readable_at="", link=f"https://mangafire.to/title/{progress.chapter_id}")
+            return sorted([*chapters, saved], key=lambda c: float(c.number))
     return chapters
 
 
@@ -54,7 +63,7 @@ class Screen(theme.TimeoutLayout):
     def __init__(self, cog: "MangaCog", owner_id: int, timeout: float = 300) -> None:
         super().__init__(timeout=timeout, owner_id=owner_id)
         self.cog = cog
-        self.api: MangaDex = cog.api
+        self.api: MangaDex | WebSource = cog.api
         self.store: MangaStore = cog.store
         self._busy = False
         self.adult_only = False
@@ -130,6 +139,18 @@ class PickView(Screen):
 
     async def _pick(self, interaction: discord.Interaction) -> Screen:
         return await self.on_pick(int(self.select.values[0]))
+
+
+class ChapterNumber(discord.ui.Modal, title="Cari chapter MangaFire"):
+    number = discord.ui.TextInput(label="Nomor chapter", placeholder="Misalnya 12 atau 12.5", max_length=11)
+
+    def __init__(self, view: "TitleView"):
+        super().__init__(timeout=180)
+        self.view = view
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        if await self.view.interaction_check(interaction):
+            await self.view.action(self.view._find_chapter, self.number.value.strip())(interaction)
 
 
 class TitleView(Screen):
@@ -232,8 +253,8 @@ class TitleView(Screen):
 
     def _add_reading(self, box: discord.ui.Container, chapters: list[Chapter]) -> None:
         available = [lang for lang in LANGS if self.chapters.get(lang)]
-        box.add_item(discord.ui.TextDisplay(
-            f"**{len(chapters)} chapter** · {LANGS[self.lang]}"))
+        heading = "Chapter awal dan terbaru" if isinstance(self.api, MangaFire) else f"{len(chapters)} chapter"
+        box.add_item(discord.ui.TextDisplay(f"**{heading}** · {LANGS[self.lang]}"))
         resume = self.resume_at
         start = discord.ui.Button(label=plain(f"Lanjut {chapters[resume].label}", 80) if resume is not None
                                   else "Mulai Baca", emoji="📖", style=discord.ButtonStyle.primary)
@@ -242,6 +263,10 @@ class TitleView(Screen):
         newest = discord.ui.Button(label=plain(f"Terbaru: {chapters[-1].label}", 80), emoji="🆕")
         newest.callback = self.action(self._read, len(chapters) - 1, 0)
         row = discord.ui.ActionRow(start, newest)
+        if isinstance(self.api, MangaFire):
+            lookup = discord.ui.Button(label="Cari chapter", emoji="🔎")
+            lookup.callback = self._ask_chapter
+            row.add_item(lookup)
         for lang in available if len(available) > 1 else []:
             if lang != self.lang:
                 button = discord.ui.Button(label=f"Ganti ke {LANGS[lang].split()[1]}", emoji="🌐")
@@ -265,6 +290,14 @@ class TitleView(Screen):
                 button.callback = self.action(self._turn, target)
                 buttons.append(button)
             box.add_item(discord.ui.ActionRow(*buttons))
+
+    async def _ask_chapter(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_modal(ChapterNumber(self))
+
+    async def _find_chapter(self, _: discord.Interaction, number: str) -> Screen:
+        assert isinstance(self.api, MangaFire)
+        chapters, index = await self.api.find(self.manga.id, number, self.current)
+        return await ReaderView.open(self.cog, self.owner_id or 0, self.manga, self.lang, chapters, index, 0)
 
     async def _turn(self, _: discord.Interaction, page: int) -> Screen:
         self.page = page
@@ -495,7 +528,21 @@ class ReaderView(Screen):
         return self
 
     async def _chapter(self, _: discord.Interaction, step: int) -> Screen:
-        await self._load(max(0, min(self.index + step, len(self.chapters) - 1)), 0)
+        index = max(0, min(self.index + step, len(self.chapters) - 1))
+        if isinstance(self.api, MangaFire):
+            current = float(self.chapters[self.index].number)
+            if abs(float(self.chapters[index].number) - current) > 1:
+                number = int(current) + step if current.is_integer() or step > 0 else int(current)
+                chapters, index = await self.api.find(self.manga.id, str(number), self.chapters)
+                old = self.chapters
+                self.chapters = chapters
+                try:
+                    await self._load(index, 0)
+                except MangaError:
+                    self.chapters = old
+                    raise
+                return self
+        await self._load(index, 0)
         return self
 
     async def _title(self, interaction: discord.Interaction) -> Screen:

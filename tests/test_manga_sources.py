@@ -65,7 +65,8 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
         view = await self.cog._mangadex_result(1, "Test", None)
         menu, = [item for item in view.walk_children() if isinstance(item, discord.ui.Select)]
         self.assertEqual({opt.value for opt in menu.options}, {
-            "mangadex:id", "mangadex:en", "mangapill:en", "mangabuddy:en", "shinigami:id", "komiku:id"})
+            "mangadex:id", "mangadex:en", "mangapill:en", "mangabuddy:en", "shinigami:id", "komiku:id",
+            "mangafire:en", "weebcentral:en"})
 
     async def test_komiku_first_next_resume(self):
         self.komiku._get = AsyncMock(side_effect=[INDEX, series(), issue(1), issue(2), issue(2)])
