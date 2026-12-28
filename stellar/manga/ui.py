@@ -11,6 +11,7 @@ import discord
 from .. import theme
 from ..checks import age_restricted
 from . import images
+from .komiku import Komiku, include_chapters
 from .mangadex import ANY_LANG, LANGS, Chapter, Manga, MangaDex, MangaError, Pages, lang_name
 from .nhentai import Gallery
 from .store import MangaStore, Progress
@@ -39,6 +40,12 @@ def find_chapter(chapters: list[Chapter], progress: Progress) -> Optional[int]:
         if chapter.id == progress.chapter_id:
             return i
     return next((i for i, c in enumerate(chapters) if c.number and c.number == progress.number), None)
+
+
+def restore_chapters(chapters: list[Chapter], progress: Progress) -> list[Chapter]:
+    if progress.manga_id.startswith(Komiku.PREFIX):
+        return include_chapters(progress.manga_id.removeprefix(Komiku.PREFIX), chapters, [progress.chapter_id])
+    return chapters
 
 
 class Screen(theme.TimeoutLayout):
@@ -151,6 +158,9 @@ class TitleView(Screen):
             view.api.cover(view.manga), *(view._load_chapters(lang) for lang in LANGS))
         view.chapters = dict(zip(LANGS, found))
         view.progress = next((p for p in await view.store.history(owner_id) if p.manga_id == manga_id), None)
+        if view.progress and view.progress.lang in view.chapters:
+            saved = view.progress.lang
+            view.chapters[saved] = restore_chapters(view.chapters[saved], view.progress)
         view.following = any(f.manga_id == manga_id for f in await view.store.follows(owner_id))
         if lang and view.chapters.get(lang):
             view.lang = lang
@@ -207,7 +217,8 @@ class TitleView(Screen):
                 problem = f"{manga.source} sedang tidak memberi daftar chapter ke bot."
                 hint = f"Tekan **Baca di {manga.source}** untuk membukanya di browser, atau cari di sumber lain."
             box.add_item(discord.ui.TextDisplay(f"⚠️ {problem}\n-# 💡 {hint}"))
-            box.add_item(self.cog.source_buttons(manga.title, manga.kind if manga.kind in ("manga", "manhwa", "manhua") else None))
+        kind = manga.kind if manga.kind in ("manga", "manhwa", "manhua") else None
+        box.add_item(self.cog.source_menu(manga.title, kind))
         follow = discord.ui.Button(label="Berhenti Ikuti" if self.following else "Ikuti",
                                    emoji="🔕" if self.following else "🔔")
         follow.callback = self.action(self._toggle_follow)
@@ -354,6 +365,10 @@ class ReaderView(Screen):
             raise
         for task in old[2].values():
             task.cancel()
+        if pages.neighbors:
+            entries = {c.id: c for c in [*self.chapters, *pages.neighbors]}
+            self.chapters = sorted(entries.values(), key=lambda c: float(c.number))
+            self.index = self.chapters.index(entries[pages.chapter_id])
         self.trail = []
         self.build()
 

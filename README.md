@@ -10,7 +10,7 @@ Bot Discord musik dan karaoke. Memutar lagu dan playlist YouTube atau Spotify, m
 - **Media player**: kartu gambar dengan cover, warna aksen dari cover, progress bar yang diperbarui berkala, dan tombol ⏮ ⏯ ⏭ ⏹ 🔀 🔁 🔉 🔊 ♾ 🎤 📜 ➕ serta pilihan filter audio. Tombol tetap berfungsi setelah bot restart.
 - **Kontrol lengkap**: seek, maju/mundur, replay, previous, loop lagu/antrean, volume 0–150%, filter (bass boost, nightcore, vaporwave, 8D, karaoke/kurangi vokal), atur antrean (remove, move, shuffle, clear, skipto).
 - **Lirik & karaoke** (fitur extension Stellar + sumber tambahan): Smart Search mencari ke semua sumber sekaligus, yaitu LRCLIB, [syncedlyrics](https://github.com/moehmeni/syncedlyrics) (Musixmatch, NetEase), [Megalobiz](https://megalobiz.com/developers), [Better Lyrics](https://docs.betterlyrics.org/) (+ Kugou), YouTube Music ([ytmusicapi](https://ytmusicapi.readthedocs.io/)), Genius ([LyricsGenius](https://github.com/johnwmillr/LyricsGenius)), subtitle video YouTube (cara [YouTube-to-Synced-Lyrics](https://github.com/SharnavM/YouTube-to-Synced-Lyrics), lewat yt-dlp), dan MusicBrainz. Semua hasil masuk satu dropdown, paling atas yang paling mirip judul, artis, dan durasi lagu. Pencarian manual punya pilihan sumber di atas dropdown hasil. Juga ada tanda SYNC, karaoke ON/OFF, offset ±0.5 detik, romaji di bawah baris Jepang, lirik plain dan instrumental, otomatis mencari ulang saat lagu berganti.
-- **Baca manga, manhwa, manhua**: cari judul, pilih chapter, dan baca langsung di Discord lewat [API MangaDex](https://api.mangadex.org/docs/). Terjemahan Indonesia atau Inggris, strip panjang dipotong otomatis agar terbaca, posisi baca tersimpan, dan judul yang diikuti dikabarkan saat ada chapter baru (dicek tiap 30 menit). Hanya rating *safe* dan *suggestive*. Judul berlisensi sering tidak punya chapter di MangaDex; bot menampilkan tautan resminya bila ada.
+- **Baca manga, manhwa, dan manhua di Discord** dengan pilihan sumber dan bahasa. Strip panjang dipotong otomatis dan posisi baca tersimpan per pengguna serta sumber. Untuk judul yang diikuti di MangaDex, Stellar memeriksa chapter baru setiap 30 menit.
 - Keluar otomatis saat tidak ada aktivitas atau voice channel kosong.
 
 ## Perintah
@@ -31,10 +31,10 @@ Bot Discord musik dan karaoke. Memutar lagu dan playlist YouTube atau Spotify, m
 | `playlist remove <nama> <no>` · `playlist rename <nama> <baru>` · `playlist delete <nama>` | Kelola playlist |
 | `lyrics [judul]` | Panel lirik + romaji (lagu saat ini atau cari judul) |
 | `karaoke` | Panel karaoke yang berjalan mengikuti lagu |
-| `manga read <judul>` · `manhwa <judul>` · `manhua <judul>` | Cari komik dan pilih MangaDex atau Comick serta bahasa chapter Indonesia/Inggris. |
+| `manga read <judul>` · `manhwa <judul>` · `manhua <judul>` | Cari di MangaDex, lalu pilih sumber dan bahasa dari menu hasil atau detail judul. |
 | `manga nhentai <kueri>` | Cari judul lalu pilih galeri, atau masukkan kode maupun tautan untuk langsung membaca di chat kanal 18+. |
 | `manga kode <kode>` | Tampilkan halaman pertama galeri nHentai di kanal 18+ dari kode angka, misalnya `706958`. |
-| `manga search <comick / mangabuddy> <judul>` | Cari judul di sumber alternatif. Hasil MangaBuddy dibaca di Discord, Comick lewat tautan. |
+| `manga search <komiku / shinigami / mangabuddy / comick> <judul>` | Cari di sumber pilihan lalu pilih judul dan chapter untuk membaca di Discord. |
 | `manga continue` · `manga follow [judul]` | Lanjut baca, ikuti chapter baru |
 | `anime <judul> [dewasa]` · `animesong <judul>` | Info AniList serta daftar lagu OP/ED dan tautan AnimeThemes |
 | `animequiz` · `mangaquiz [cover / karakter]` · `quizscore` | Kuis potongan lagu OP/ED (di voice channel, atau MP3 bila kamu di luar voice), sampul, dan karakter dengan skor per server |
@@ -49,9 +49,19 @@ Bot Discord musik dan karaoke. Memutar lagu dan playlist YouTube atau Spotify, m
 
 Untuk mengaktifkan perintah nHentai di instalasi Docker, jalankan `docker compose up -d --build stellar`. Untuk instalasi lokal, pasang `requirements.txt` di virtual environment bot.
 
-Menu pencarian MangaDex menawarkan pilihan chapter Indonesia atau Inggris di MangaDex dan Comick. Jika Comick tidak menyediakan data chapter saat diminta, hasil judul tetap muncul dengan status bahasa belum terverifikasi.
+### Pilihan sumber bacaan
 
-MangaBuddy menyediakan chapter Inggris. Shinigami (chapter Indonesia) disembunyikan dari menu karena menolak akses dari VPS bot. Di kanal biasa, Stellar membuka rating *safe* dan *suggestive*. Di kanal yang ditandai 18+ oleh Discord, Stellar juga membuka *erotica* dan *pornographic*. Judul MangaBuddy tanpa rating tidak ditampilkan. Riwayat bacaan 18+ hanya tampil di kanal 18+. Jika situs sumber menolak permintaan, Stellar berhenti menghubunginya selama 10 menit. Judul MangaBuddy belum bisa diikuti untuk kabar chapter baru.
+Gunakan `/manga read Black Clover` untuk memilih sumber dari menu, atau `st.manga search komiku Black Clover` untuk langsung mencari di Komiku. Pilih judul, lalu tekan **Mulai Baca** atau pilih nomor chapter. Gunakan `/manga continue` untuk melanjutkan. Hasil `/manga search` dan pilihan sumber tambahan hanya terlihat oleh peminta.
+
+| Sumber | Bahasa | Ketersediaan |
+|---|---|---|
+| [MangaDex](https://api.mangadex.org/docs/) | Indonesia, Inggris | Menyediakan notifikasi chapter. Beberapa judul berlisensi hanya memiliki tautan resmi. |
+| [Komiku](https://komiku.to/) | Indonesia | Cari dengan ejaan Latin. Untuk seri panjang, daftar bisa hanya memuat chapter pertama dan sejumlah chapter terbaru. Tombol chapter mengikuti tautan sebelumnya dan berikutnya saat membaca. |
+| Shinigami | Indonesia | Jika pencarian ditolak dari VPS, Stellar mencari judul yang sama di Komiku. |
+| MangaBuddy | Inggris | Pilih judul untuk membuka daftar chapter. |
+| [Comick](https://comick.dev/docs) | Indonesia, Inggris | Akses detail dan chapter bergantung pada izin server sumber. Jika akses ditolak atau chapter tidak tersedia, Stellar menawarkan hasil Komiku untuk Indonesia atau MangaBuddy untuk Inggris. Pencarian tanpa pilihan bahasa mengutamakan Indonesia. |
+
+Pilih sumber lain dari menu jika gambar atau chapter tidak tersedia. Hasil alternatif mencantumkan sumber sebenarnya dan perlu dipilih lagi agar tidak membuka judul yang salah. MangaDex hanya menampilkan rating *safe* dan *suggestive*. Sumber lain yang mendukung rating dewasa hanya bisa menampilkannya di kanal bertanda 18+. Riwayat bacaan 18+ hanya tampil di kanal 18+.
 
 Kolom judul di `/anime`, `/animesong`, dan `/animeremind` menawarkan saran berdasarkan katalog AniList. Di kanal 18+, hasil AniList dapat mencakup judul dewasa. Pilih `dewasa: true` di `/anime` atau `/peringkat` untuk hasil khusus dewasa. Perintah `/sauce` mengirim gambar terlampir ke trace.moe dan menampilkan judul, episode, waktu adegan, dan tingkat kemiripan.
 

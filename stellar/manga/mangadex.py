@@ -93,6 +93,7 @@ class Pages:
     hash: str
     files: list[str]
     loaded: float = field(default_factory=time.monotonic)
+    neighbors: list[Chapter] = field(default_factory=list)  # sources with a partial series index
 
     @property
     def expired(self) -> bool:
