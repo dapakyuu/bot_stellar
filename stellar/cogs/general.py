@@ -77,8 +77,8 @@ CATEGORIES = {
     "manga": ("📚", "Manga & Manhwa", "Baca manga, manhwa, dan manhua di Discord", [
         ("manga read", "<judul>", "Cari komik, lalu pilih sumber dan bahasa chapter Indonesia atau Inggris.",
          "kage no jitsuryokusha"),
-        ("manga nhentai", "<kueri>", "Cari judul lewat API nHentai v2 atau masukkan kode galeri di kanal 18+.", ""),
-        ("manga kode", "<kode>", "Buka galeri nHentai lewat kode angka di kanal 18+.", "706958"),
+        ("manga nhentai", "<kueri>", "Cari judul atau baca dari kode/tautan. Hasil dan halaman terlihat seisi kanal 18+.", ""),
+        ("manga kode", "<kode>", "Baca galeri nHentai langsung di chat, terlihat seisi kanal 18+.", "706958"),
         ("manga search", "<comick / mangabuddy> <judul>",
          "Cari komik di sumber lain. Hasil MangaBuddy (Inggris) bisa langsung dibaca di Discord.",
          "mangabuddy Solo Leveling"),

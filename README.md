@@ -32,8 +32,8 @@ Bot Discord musik dan karaoke. Memutar lagu dan playlist YouTube atau Spotify, m
 | `lyrics [judul]` | Panel lirik + romaji (lagu saat ini atau cari judul) |
 | `karaoke` | Panel karaoke yang berjalan mengikuti lagu |
 | `manga read <judul>` · `manhwa <judul>` · `manhua <judul>` | Cari komik dan pilih MangaDex atau Comick serta bahasa chapter Indonesia/Inggris. |
-| `manga nhentai <kueri>` | Cari judul lewat API nHentai v2 atau buka galeri dari kode maupun tautan di kanal 18+. |
-| `manga kode <kode>` | Buka galeri nHentai dari kode angka, misalnya `706958`, di kanal 18+. |
+| `manga nhentai <kueri>` | Cari judul lalu pilih galeri, atau masukkan kode maupun tautan untuk langsung membaca di chat kanal 18+. |
+| `manga kode <kode>` | Tampilkan halaman pertama galeri nHentai di kanal 18+ dari kode angka, misalnya `706958`. |
 | `manga search <comick / mangabuddy> <judul>` | Cari judul di sumber alternatif. Hasil MangaBuddy dibaca di Discord, Comick lewat tautan. |
 | `manga continue` · `manga follow [judul]` | Lanjut baca, ikuti chapter baru |
 | `anime <judul> [dewasa]` · `animesong <judul>` | Info AniList serta daftar lagu OP/ED dan tautan AnimeThemes |
@@ -44,6 +44,8 @@ Bot Discord musik dan karaoke. Memutar lagu dan playlist YouTube atau Spotify, m
 | `rekomendasi <anime / manga> <judul>` · `peringkat <anime / manga> [dewasa]` | Rekomendasi dan peringkat dari AniList |
 | `gacha` · `koleksi` · `anilist [username]` | Kartu karakter harian, koleksi, dan profil publik AniList |
 | `help` | Daftar perintah |
+
+**nHentai** hanya tersedia di kanal Discord bertanda 18+ dan thread di dalamnya. Semua anggota yang bisa melihat kanal tersebut bisa melihat hasil pencarian dan halaman bacaan. Hanya peminta yang bisa memilih galeri dan membalik halaman dengan ◀️ dan ▶️. Tombol berhenti bekerja setelah 15 menit tanpa aktivitas. Gunakan `/manga continue` di kanal 18+ untuk melanjutkan dari halaman terakhir. Bot perlu izin **Attach Files** untuk mengirim gambar.
 
 Untuk mengaktifkan perintah nHentai di instalasi Docker, jalankan `docker compose up -d --build stellar`. Untuk instalasi lokal, pasang `requirements.txt` di virtual environment bot.
 

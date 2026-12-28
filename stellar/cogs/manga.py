@@ -69,6 +69,7 @@ class MangaCog(commands.Cog):
         self.web: dict[str, WebSource] = {"mangabuddy": MangaBuddy(bot.session), "shinigami": Shinigami(bot.session)}
         self.catalogues = Catalogues(bot.session)
         self.nhentai = NHentai(bot.session)
+        self.web["nhentai"] = self.nhentai
         self.store = MangaStore()
 
     async def cog_load(self) -> None:
@@ -220,12 +221,12 @@ class MangaCog(commands.Cog):
             return
         await ctx.send(view=await self.catalogue_result(sumber, judul, ctx.channel), ephemeral=True)
 
-    @manga.command(name="nhentai", description="Cari galeri nHentai di kanal 18+.")
+    @manga.command(name="nhentai", description="Cari dan baca galeri nHentai di chat. Seluruh kanal 18+ bisa melihatnya.")
     @app_commands.describe(kueri="Judul, kode galeri (mis. 706958), atau tautan nHentai")
     async def manga_nhentai(self, ctx: commands.Context, *, kueri: str) -> None:
         await self._send_nhentai(ctx, kueri)
 
-    @manga.command(name="kode", description="Buka galeri nHentai dengan kode angka di kanal 18+.")
+    @manga.command(name="kode", description="Baca galeri nHentai lewat kode angka. Seluruh kanal 18+ bisa melihatnya.")
     async def manga_code(self, ctx: commands.Context, kode: commands.Range[int, 1, 999999999999]) -> None:
         await self._send_nhentai(ctx, str(kode))
 
@@ -238,26 +239,40 @@ class MangaCog(commands.Cog):
         if not query or len(query) > 200:
             await ctx.send("Masukkan judul, kode galeri, atau tautan hingga 200 karakter.", ephemeral=True)
             return
-        if match := GALLERY.fullmatch(query):
-            code = int(match[1])
-            if not code:
-                await ctx.send("Kode galeri harus lebih besar dari nol.", ephemeral=True)
+        match = GALLERY.fullmatch(query)
+        if match and not int(match[1]):
+            await ctx.send("Kode galeri harus lebih besar dari nol.", ephemeral=True)
+            return
+        if not ctx.bot_permissions.attach_files:
+            await ctx.send("Stellar perlu izin **Attach Files** untuk menampilkan halaman di chat.", ephemeral=True)
+            return
+
+        async def read(code: int) -> ReaderView:
+            manga = await self.open_manga(f"nhentai:{code}", adult=age_restricted(ctx.channel))
+            chapters = await self.nhentai.chapters(manga.id, self.nhentai.LANG)
+            return await ReaderView.open(self, ctx.author.id, manga, self.nhentai.LANG, chapters, 0, 0)
+
+        await ctx.defer()
+        if match:
+            view = await read(int(match[1]))
+        else:
+            found = await self.nhentai.search_galleries(query)
+            if not found:
+                await ctx.send("Galeri nHentai yang bisa dibaca tidak ditemukan.")
                 return
-            await ctx.send(
-                view=theme.card(f"[Buka galeri nHentai {code}](https://nhentai.net/g/{code}/)"), ephemeral=True)
-            return
+            rows = [(f"`{code}` **{short(title, 100)}**", title, f"Kode {code}") for code, title in found]
 
-        await ctx.defer(ephemeral=True)
-        rows = await self.nhentai.search(query)
-        if not rows:
-            await ctx.send("Galeri nHentai tidak ditemukan.", ephemeral=True)
-            return
+            async def pick(i: int) -> ReaderView:
+                return await read(found[i][0])
 
-        links = "\n".join(
-            f"`{code}` [{short(title, 120)}](https://nhentai.net/g/{code}/)"
-            for code, title in rows
-        )
-        await ctx.send(view=theme.card(f"### Hasil nHentai\n{links}"), ephemeral=True)
+            view = PickView(self, ctx.author.id, "### Hasil nHentai · 18+", rows, pick,
+                            "Pilih galeri untuk dibaca di sini. Semua anggota kanal bisa melihat halamannya.",
+                            adult_only=True)
+        if not age_restricted(ctx.channel):
+            view.close()
+            await ctx.send("Bacaan ini hanya tersedia di kanal 18+.")
+            return
+        view.message = await ctx.send(view=view, files=view.files())
 
     @commands.hybrid_command(name="manhwa", description="Cari dan baca manhwa (Korea).")
     @app_commands.describe(judul="Judul yang dicari")

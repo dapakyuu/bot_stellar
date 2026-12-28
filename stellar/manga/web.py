@@ -227,6 +227,8 @@ class WebSource:
         return await self._image(pages.files[index])
 
     async def _image(self, url: str) -> bytes:
+        if time.monotonic() < self._paused_until:
+            raise Unavailable(f"{self.NAME} sedang membatasi akses bot. Coba lagi nanti.")
         body = b""
         try:
             # Redirects are not followed: only the address that was checked is opened.
@@ -234,6 +236,11 @@ class WebSource:
                                         timeout=aiohttp.ClientTimeout(total=30)) as resp:
                 if resp.status == 200:
                     body = await self._read(resp, MAX_IMAGE, "Gambar halaman terlalu besar.")
+                elif resp.status == 429:
+                    retry = resp.headers.get("Retry-After", "")
+                    delay = int(retry) if retry.isascii() and retry.isdecimal() else PAUSE
+                    self._paused_until = time.monotonic() + max(1, delay)
+                    raise Unavailable(f"{self.NAME} sedang membatasi akses bot. Coba lagi nanti.")
                 else:
                     log.info("%s image answered %s", self.NAME, resp.status)
         except (aiohttp.ClientError, asyncio.TimeoutError) as exc:

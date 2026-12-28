@@ -12,7 +12,9 @@ from .. import theme
 from ..checks import age_restricted
 from . import images
 from .mangadex import ANY_LANG, LANGS, Chapter, Manga, MangaDex, MangaError, Pages, lang_name
+from .nhentai import Gallery
 from .store import MangaStore, Progress
+from .web import Unavailable
 
 if TYPE_CHECKING:
     from ..cogs.manga import MangaCog
@@ -70,6 +72,9 @@ class Screen(theme.TimeoutLayout):
             self._busy = True
             try:
                 screen: Screen = await fn(interaction, *args)
+                if screen.adult_only and not age_restricted(interaction.channel):
+                    screen.close()
+                    raise MangaError("Bacaan ini hanya tersedia di kanal 18+.")
                 screen.message = interaction.message
                 await interaction.edit_original_response(view=screen, attachments=screen.files())
                 if screen is not self:
@@ -90,6 +95,9 @@ class Screen(theme.TimeoutLayout):
         theme.disable_all(self)
         try:
             if self.message:
+                if self.adult_only and not age_restricted(self.message.channel):
+                    await self.message.edit(view=theme.card("Bacaan ini hanya tersedia di kanal 18+."), attachments=[])
+                    return
                 await self.message.edit(view=self, attachments=self.files())
         except discord.HTTPException:
             pass
@@ -355,6 +363,8 @@ class ReaderView(Screen):
             await self.api.renew(pages)
         try:
             data = await self.api.page(pages, page)
+        except Unavailable:
+            raise  # the source is rate-limiting requests, including renewals
         except MangaError:      # that image server may be down: ask for another one
             await self.api.renew(pages)
             data = await self.api.page(pages, page)
@@ -420,7 +430,10 @@ class ReaderView(Screen):
         first = self.start[0] + 1
         last = min(total, self.end[0] + (1 if self.end[1] else 0))
         where = f"Hal. {first}/{total}" if last <= first else f"Hal. {first}-{last}/{total}"
-        name = " · ".join(filter(None, [chapter.label, short(chapter.title, 80)]))
+        if isinstance(self.manga, Gallery):
+            name = f"nHentai · 18+ · Kode `{self.manga.id.split(':')[1]}`"
+        else:
+            name = " · ".join(filter(None, [chapter.label, short(chapter.title, 80)]))
         box = discord.ui.Container(accent_colour=theme.BRAND)
         box.add_item(discord.ui.TextDisplay(f"### {short(self.manga.title, 100)}\n{name}"))
         for filename, _ in self.shown:      # one gallery each keeps strips stacked vertically
@@ -432,6 +445,12 @@ class ReaderView(Screen):
                                   label="Chapter Berikutnya" if done and not last_chapter else None)
         back.callback, ahead.callback = self.action(self._back), self.action(self._ahead)
         box.add_item(discord.ui.ActionRow(back, spot, ahead))
+        if isinstance(self.manga, Gallery):
+            box.add_item(discord.ui.TextDisplay(
+                f"-# [Buka di nHentai]({self.manga.url}) · Hanya peminta yang bisa membalik halaman."
+                " Lanjutkan dengan `/manga continue`."))
+            self.add_item(box)
+            return
         previous = discord.ui.Button(label="Ch. Sebelumnya", emoji="⏮️", disabled=self.index == 0)
         following = discord.ui.Button(label="Ch. Berikutnya", emoji="⏭️", disabled=last_chapter)
         listing = discord.ui.Button(label="Daftar Chapter", emoji="📑")
