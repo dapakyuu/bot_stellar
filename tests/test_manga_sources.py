@@ -10,7 +10,8 @@ from stellar.cogs.manga import MangaCog
 from stellar.manga.images import placeholder
 from stellar.manga.komiku import parse_pages
 from stellar.manga.mangadex import MangaError
-from stellar.manga.store import MangaStore
+from stellar.manga.mangapill import parse_pages as pill_pages, parse_search
+from stellar.manga.store import MangaStore, Progress
 from stellar.manga.ui import PickView, TitleView
 from stellar.manga.web import Unavailable
 
@@ -36,8 +37,16 @@ def issue(number):
 
 
 INDEX = "<loc>https://komiku.to/manga/test</loc>"
-COMIC = {"slug": "test", "title": "Test", "hid": "abc", "country": "jp", "media_type": "manga",
-         "content_rating": "safe", "md_comic_md_genres": [{"md_genres": {"name": "Comedy"}}]}
+SEARCH = ('<a href="/manga/42/test"><img/></a><a href="/manga/42/test"><div>Test</div></a>'
+          '<div class="bg-purple-500">manga</div><div class="bg-card">Comedy</div>')
+SERIES = ('<link rel="canonical" href="https://mangapill.com/manga/42/test"><h1>Test</h1>'
+          '<label>Type</label><div>manga</div><a href="/search?genre=Comedy">Comedy</a>'
+          '<a href="/chapters/42-2/test-chapter-1.5">Chapter 1.5</a>'
+          '<a href="/chapters/42-1/test-chapter-1">Chapter 1</a>'
+          '<a href="/chapters/77-3/another-chapter-2">Chapter 2</a>')
+PAGES = ('<link rel="canonical" href="https://mangapill.com/chapters/42-1/test-chapter-1">'
+         '<img class="js-page" data-src="https://cdn.readdetectiveconan.com/file/mangap/42/1.jpeg?t=123">'
+         '<img class="js-page" data-src="https://cdn.readdetectiveconan.com/file/mangap/42/2.jpeg">')
 
 
 class SourceTests(unittest.IsolatedAsyncioTestCase):
@@ -48,15 +57,15 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
             self.cog = MangaCog(SimpleNamespace(session=Mock()))
         self.komiku = self.cog.web["komiku"]
         self.komiku._image = AsyncMock(return_value=placeholder("Test"))
-        self.comick = self.cog.web["comick"]
-        self.comick.catalog.request = AsyncMock(return_value=[COMIC])
+        self.pill = self.cog.web["mangapill"]
+        self.pill._image = AsyncMock(return_value=placeholder("Test"))
 
     async def test_source_menu_and_mangadex_outage(self):
         self.cog.api.search = AsyncMock(side_effect=MangaError("MangaDex sedang sibuk."))
         view = await self.cog._mangadex_result(1, "Test", None)
         menu, = [item for item in view.walk_children() if isinstance(item, discord.ui.Select)]
         self.assertEqual({opt.value for opt in menu.options}, {
-            "mangadex:id", "mangadex:en", "comick:id", "comick:en", "mangabuddy:en", "shinigami:id", "komiku:id"})
+            "mangadex:id", "mangadex:en", "mangapill:en", "mangabuddy:en", "shinigami:id", "komiku:id"})
 
     async def test_komiku_first_next_resume(self):
         self.komiku._get = AsyncMock(side_effect=[INDEX, series(), issue(1), issue(2), issue(2)])
@@ -91,40 +100,51 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(MangaError):
                 parse_pages("test-chapter-1", bad)
 
-    async def test_comick_native_chapters_and_pages(self):
-        async def get(url, params=None):
-            if url.endswith("/comic/test"):
-                return {"comic": COMIC}
-            if url.endswith("/comic/abc/chapters"):
-                lang = params["lang"]
-                return {"chapters": [{"hid": lang, "lang": lang, "chap": "1"},
-                                     {"hid": "paid", "lang": lang, "chap": "2", "is_premium": True}]}
-            if url.endswith("/chapter/en"):
-                return {"chapter": {"hid": "en", "md_images": [{"b2key": "one.jpg"}]}}
-            self.fail(url)
-        self.comick._get = get
-        self.comick._image = AsyncMock(return_value=placeholder("Test"))
-        results = await self.cog._web_result("comick", 1, "Test", lang="en")
+    async def test_mangapill_chapters_and_pages(self):
+        self.pill._get = AsyncMock(side_effect=[SEARCH, SERIES, PAGES])
+        results = await self.cog._web_result("mangapill", 1, "Test")
         title = await results.on_pick(0)
         self.assertIsInstance(title, TitleView)
         self.assertEqual(title.lang, "en")
-        self.assertEqual([c.id for c in title.current], ["en"])
+        self.assertEqual([c.number for c in title.current], ["1", "1.5"])
         reader = await title._read(None, 0, 0)
         self.addCleanup(reader.close)
         self.assertEqual(len(reader.files()), 1)
-        self.assertEqual(reader.pages.files, ["https://meo.comick.pictures/one.jpg"])
+        self.assertEqual(len(reader.pages.files), 2)
+        self.assertTrue(reader.pages.files[0].endswith("1.jpeg?t=123"))
+        await reader._ahead(None)
+        saved, = await self.cog.store.history(1)
+        self.assertEqual((saved.manga_id, saved.page), ("mangapill:42/test", 1))
 
-    async def test_comick_refused_and_shinigami_unavailable(self):
-        self.comick._get = AsyncMock(side_effect=Unavailable("403"))
-        self.komiku._get = AsyncMock(side_effect=[INDEX, series()])
-        results = await self.cog._web_result("comick", 1, "Test", lang="id")
-        alternative = await results.on_pick(0)
-        self.assertIsInstance(alternative, PickView)
-        self.assertIn("Hasil Komiku", str(alternative.to_components()))
-        self.assertEqual((await alternative.on_pick(0)).manga.source, "Komiku")
+    async def test_mangapill_filters_and_origins(self):
+        self.assertEqual(parse_search("No results found", None, False), [])
+        self.assertEqual(parse_search(SEARCH, "manhua", False), [])
+        self.assertEqual(parse_search(SEARCH.replace("Comedy", "Ecchi"), None, False), [])
+        self.assertEqual(parse_search(SEARCH.replace("Comedy", "Shota"), None, True), [])
+        self.pill._get = AsyncMock(return_value=SERIES.replace("Comedy", "Mature"))
+        self.assertTrue((await self.pill.manga("mangapill:42/test", adult=True)).adult_only)
+        with self.assertRaises(MangaError):
+            await self.pill.manga("mangapill:42/test")
+        for html in [PAGES.replace("cdn.readdetectiveconan.com", "localhost"), PAGES.replace("42-1", "42-2")]:
+            with self.assertRaises(MangaError):
+                pill_pages("42-1/test-chapter-1", html)
+
+    async def test_legacy_history_looks_up_title(self):
+        self.cog.store.history = AsyncMock(return_value=[Progress("comick:test", "Test", "en", "old", "1", 3)])
+        self.pill._get = AsyncMock(return_value=SEARCH)
+        ctx = SimpleNamespace(channel=None, author=SimpleNamespace(id=1), send=AsyncMock())
+        await self.cog.manga_continue.callback(self.cog, ctx)
+        results = await ctx.send.await_args.kwargs["view"].on_pick(0)
+        self.assertIsInstance(results, PickView)
+        self.assertIn("Hasil MangaPill", str(results.to_components()))
+
+    async def test_fallback_respects_source_language(self):
+        self.pill._get = AsyncMock(side_effect=[SEARCH, Unavailable("403")])
         self.cog.web["mangabuddy"].search = AsyncMock(return_value=[])
-        english = await self.cog._web_result("comick", 1, "Test", lang="en")
-        self.assertIn("MangaBuddy", str((await english.on_pick(0)).to_components()))
+        english = await self.cog._web_result("mangapill", 1, "Test")
+        await english.on_pick(0)
+        self.cog.web["mangabuddy"].search.assert_awaited_once_with("Test", None, adult=False)
+        self.komiku._get = AsyncMock(side_effect=[INDEX, series()])
         self.cog.web["shinigami"].search = AsyncMock(side_effect=Unavailable("429"))
         retry = await self.cog._web_result("shinigami", 1, "Test")
         self.assertIn("Hasil Komiku", str(retry.to_components()))
