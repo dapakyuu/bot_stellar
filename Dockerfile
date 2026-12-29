@@ -3,7 +3,9 @@ FROM denoland/deno:bin-2.3.0 AS deno
 FROM python:3.12-slim-bookworm AS manga-browser
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 COPY requirements-browser.txt ./
-RUN pip install --no-cache-dir -r requirements-browser.txt \
+# Playwright's bundled Node needs libatomic1, which the slim image lacks.
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+    && pip install --no-cache-dir -r requirements-browser.txt \
     && python -m playwright install --with-deps --only-shell chromium \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home reader

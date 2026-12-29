@@ -29,7 +29,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("stellar.manga")
 FALLBACKS = {"shinigami": "komiku", "mangapill": "mangabuddy", "weebcentral": "mangapill", "mangafire": "mangapill"}
-SearchSource = Literal["mangapill", "komiku", "shinigami", "mangabuddy", "mangafire", "weebcentral"]
+# Left out of the menus while they refuse the server the bot runs on. Saved progress still opens them.
+HIDDEN = {"shinigami", "mangafire"}
+SearchSource = Literal["mangapill", "komiku", "mangabuddy", "weebcentral"]
 UUID = r"[0-9a-f-]{36}"
 GALLERY = re.compile(r"(?:https://(?:www\.)?nhentai\.net/g/)?([0-9]{1,12})/?", re.I)
 
@@ -150,7 +152,7 @@ class MangaCog(commands.Cog):
             discord.SelectOption(label=f"MangaDex · {label}", value=f"mangadex:{lang}")
             for lang, label in LANGS.items()
         ] + [discord.SelectOption(label=f"{api.NAME} · {LANGS[api.LANG]}", value=f"{source}:{api.LANG}")
-             for source, api in self.web.items() if api.LANG in LANGS])
+             for source, api in self.web.items() if api.LANG in LANGS and source not in HIDDEN])
 
         async def lookup(interaction: discord.Interaction) -> None:
             source, lang = menu.values[0].split(":")

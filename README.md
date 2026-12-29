@@ -34,7 +34,7 @@ Bot Discord musik dan karaoke. Memutar lagu dan playlist YouTube atau Spotify, m
 | `manga read <judul>` · `manhwa <judul>` · `manhua <judul>` | Cari di MangaDex, lalu pilih sumber dan bahasa dari menu hasil atau detail judul. |
 | `manga nhentai <kueri>` | Cari judul lalu pilih galeri, atau masukkan kode maupun tautan untuk langsung membaca di chat kanal 18+. |
 | `manga kode <kode>` | Tampilkan halaman pertama galeri nHentai di kanal 18+ dari kode angka, misalnya `706958`. |
-| `manga search <sumber> <judul>` | Pilih `komiku`, `shinigami`, `mangabuddy`, `mangapill`, `mangafire`, atau `weebcentral`, lalu pilih judul dan chapter untuk membaca di Discord. |
+| `manga search <sumber> <judul>` | Pilih `komiku`, `mangabuddy`, `mangapill`, atau `weebcentral`, lalu pilih judul dan chapter untuk membaca di Discord. |
 | `manga continue` · `manga follow [judul]` | Lanjut baca, ikuti chapter baru |
 | `anime <judul> [dewasa]` · `animesong <judul>` | Info AniList serta daftar lagu OP/ED dan tautan AnimeThemes |
 | `animequiz` · `mangaquiz [cover / karakter]` · `quizscore` | Kuis potongan lagu OP/ED (di voice channel, atau MP3 bila kamu di luar voice), sampul, dan karakter dengan skor per server |
@@ -57,13 +57,11 @@ Gunakan `/manga read Black Clover` untuk memilih sumber dari menu, atau `st.mang
 |---|---|---|
 | [MangaDex](https://api.mangadex.org/docs/) | Indonesia, Inggris | Menyediakan notifikasi chapter. Beberapa judul berlisensi hanya memiliki tautan resmi. |
 | [Komiku](https://komiku.to/) | Indonesia | Cari dengan ejaan Latin. Untuk seri panjang, daftar bisa hanya memuat chapter pertama dan sejumlah chapter terbaru. Tombol chapter mengikuti tautan sebelumnya dan berikutnya saat membaca. |
-| Shinigami | Indonesia | Stellar mengakses `api.shinigami.io` langsung lewat `aiohttp`. Jika akses pencarian atau detail ditolak, atau daftar chapter kosong, Stellar menawarkan hasil Komiku. |
 | MangaBuddy | Inggris | Pilih judul untuk membuka daftar chapter. |
 | [MangaPill](https://mangapill.com/) | Inggris | Gunakan `st.manga search mangapill Black Clover`. Jika akses pencarian atau detail ditolak, atau daftar chapter kosong, Stellar menawarkan hasil MangaBuddy. Stellar membatasi genre *Ecchi* ke kanal 18+. |
 | [Weeb Central](https://weebcentral.com/) | Inggris | Gunakan `st.manga search weebcentral Black Clover`. Bot memeriksa penanda dewasa dan genre di halaman setiap judul. |
-| [MangaFire](https://mangafire.to/) | Inggris | Gunakan `st.manga search mangafire Black Clover`. Pilih salah satu dari maksimal empat hasil. Menu menampilkan chapter awal dan terbaru. Tekan **Cari chapter** untuk nomor lain, termasuk pecahan seperti `12.5`. |
 
-MangaFire memuat halaman lewat JavaScript sehingga pencariannya bisa lebih lambat. Jika MangaFire atau Weeb Central menolak pencarian atau detail, atau daftar chapter kosong, Stellar menawarkan hasil MangaPill. Riwayat menyimpan sumber yang benar-benar dibaca.
+Shinigami dan MangaFire disembunyikan dari menu karena menolak akses dari VPS bot. Jika Weeb Central menolak pencarian atau detail, atau daftar chapter kosong, Stellar menawarkan hasil MangaPill. Riwayat menyimpan sumber yang benar-benar dibaca.
 
 Untuk instalasi lokal, setelah memasang `requirements.txt`, jalankan `python -m playwright install --only-shell chromium` untuk MangaFire. Jika memakai Chrome yang sudah terpasang, atur `MANGAFIRE_CHANNEL=chrome`. Docker Compose menjalankan Chromium terpisah di layanan `manga-browser` tanpa port publik atau akses ke folder bot.
 

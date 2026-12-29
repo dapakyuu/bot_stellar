@@ -80,7 +80,7 @@ CATEGORIES = {
         ("manga nhentai", "<kueri>", "Cari judul atau baca dari kode/tautan. Hasil dan halaman terlihat seisi kanal 18+.", ""),
         ("manga kode", "<kode>", "Baca galeri nHentai langsung di chat, terlihat seisi kanal 18+.", "706958"),
         ("manga search", "<sumber> <judul>",
-         "Indonesia · komiku, shinigami. Inggris · mangabuddy, mangapill, mangafire, weebcentral.",
+         "Indonesia · komiku. Inggris · mangabuddy, mangapill, weebcentral.",
          "weebcentral Black Clover"),
         ("manhwa", "<judul>", "Cari dan baca manhwa (Korea) saja.", "the beginning after the end"),
         ("manhua", "<judul>", "Cari dan baca manhua (Tiongkok) saja.", "tales of demons and gods"),
